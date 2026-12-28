@@ -11,4 +11,8 @@
 # (the recommended set includes the core lints).
 # The core lints are also what is used by pub.dev for scoring packages.
 
+analyzer:
+  exclude:
+    - build/**
+    - web/**
 include: package:lints/recommended.yaml

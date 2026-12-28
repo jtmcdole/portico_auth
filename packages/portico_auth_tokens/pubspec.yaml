@@ -11,8 +11,8 @@ environment:
 # Add regular dependencies here.
 dependencies:
   clock: ^1.1.2
-  equatable: ^2.0.7
-  jose_plus: ^0.4.7
+  equatable: ^3.0.0
+  jose_plus: ^1.0.1
   json_annotation: ^4.9.0  
   logging: ^1.3.0
   meta: ^1.17.0

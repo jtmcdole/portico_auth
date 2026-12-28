@@ -16,7 +16,7 @@ environment:
 
 dev_dependencies:
   lcov_format: ^0.0.3+1
-  melos: ^7.0.0-dev.7
+  melos: ^8.11.1
   build_runner: ^2.4.8
   json_serializable: ^6.9.0
   coverage: ^1.15.0
@@ -34,7 +34,7 @@ melos:
     lint:all:
       steps:
         - analyze
-        - format
+        - format-check
       description: Run all static analysis checks.
 
     build_runner:
