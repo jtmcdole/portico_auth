@@ -49,12 +49,14 @@ final authFrog = AuthFrog(
 
 ### 2. Configure Middleware
 
-Secure your routes by adding the `authCheck` middleware. This ensures that only requests with a valid JWT can proceed to the handler.
+Secure your routes by adding `middleware()` (and optionally `requiredRole(...)`, or `tempTokenMiddleware()` for single-use temporary-token routes). This ensures that only requests with a valid JWT can proceed to the handler.
 
 ```dart
 // middleware.dart
 Handler middleware(Handler handler) {
-  return handler.use(authFrog.authCheck());
+  return handler
+      .use(authFrog.requiredRole('admin'))
+      .use(authFrog.middleware());
 }
 ```
 
@@ -81,7 +83,7 @@ Once authenticated, you can access the user's claims and roles directly from the
 ```dart
 // routes/protected.dart
 Response onRequest(RequestContext context) {
-  final user = context.read<AuthUser>();
+  final user = context.read<User>();
   return Response(body: 'Hello, ${user.id}!');
 }
 ```

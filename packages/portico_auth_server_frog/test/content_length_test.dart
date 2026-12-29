@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_frog/dart_frog.dart';
@@ -48,86 +49,85 @@ void main() {
       context = MockRequestContext();
       request = MockRequest();
       when(() => context.request).thenReturn(request);
+      when(() => request.method).thenReturn(HttpMethod.post);
     });
 
-    // Helper to simulate a request with a specific content-length
     void setUpRequestWithLength(int length) {
-      when(() => request.headers).thenReturn({'content-length': '$length'});
-      // Mock json() to avoid null pointer if code proceeds (though we expect it to fail before)
-      when(() => request.json()).thenAnswer((_) async => <String, dynamic>{});
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '$length',
+      });
+      when(
+        () => request.bytes(),
+      ).thenAnswer((_) => Stream<List<int>>.value(utf8.encode('{}')));
     }
 
-    void setUpRequestWithoutLength() {
-      when(() => request.headers).thenReturn({});
+    void setUpEmptyChunkedRequest() {
+      when(
+        () => request.headers,
+      ).thenReturn({'content-type': 'application/json'});
+      when(() => request.bytes()).thenAnswer((_) => const Stream.empty());
     }
 
     group('login', () {
-      test('returns BadRequest when Content-Length is missing', () async {
-        setUpRequestWithoutLength();
+      test('returns BadRequest when chunked stream is empty', () async {
+        setUpEmptyChunkedRequest();
         final response = await authFrog.login(context);
         expect(response.statusCode, HttpStatus.badRequest);
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         setUpRequestWithLength(10241);
         final response = await authFrog.login(context);
-        expect(response.statusCode, HttpStatus.badRequest);
+        expect(response.statusCode, HttpStatus.requestEntityTooLarge);
       });
 
       test('proceeds when Content-Length is valid', () async {
-        setUpRequestWithLength(100);
-        // We expect it to try to read json, which we mocked to return empty map
-        // The implementation checks for userId/password presence next
+        setUpRequestWithLength(2);
         final response = await authFrog.login(context);
-        // It should fail validation of userId/password, but NOT be the content-length error
-        // If content-length check passed, it reads json. Our mock returns empty map.
-        // Then it checks userId/pass. They are null.
-        // It logs 'Login failed: Missing userId or password' and returns BadRequest.
-        // So we still get BadRequest, but for a different reason.
-        // To verify it passed the size check, we can verify request.json() was called.
-        verify(() => request.json()).called(1);
+        verify(() => request.bytes()).called(1);
         expect(response.statusCode, HttpStatus.badRequest);
       });
     });
 
     group('register', () {
-      test('returns BadRequest when Content-Length is missing', () async {
-        setUpRequestWithoutLength();
+      test('returns BadRequest when chunked stream is empty', () async {
+        setUpEmptyChunkedRequest();
         final response = await authFrog.register(context);
         expect(response.statusCode, HttpStatus.badRequest);
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         setUpRequestWithLength(10241);
         final response = await authFrog.register(context);
-        expect(response.statusCode, HttpStatus.badRequest);
+        expect(response.statusCode, HttpStatus.requestEntityTooLarge);
       });
 
       test('proceeds when Content-Length is valid', () async {
-        setUpRequestWithLength(100);
+        setUpRequestWithLength(2);
         final response = await authFrog.register(context);
-        verify(() => request.json()).called(1);
+        verify(() => request.bytes()).called(1);
         expect(response.statusCode, HttpStatus.badRequest);
       });
     });
 
     group('refresh', () {
-      test('returns BadRequest when Content-Length is missing', () async {
-        setUpRequestWithoutLength();
+      test('returns BadRequest when chunked stream is empty', () async {
+        setUpEmptyChunkedRequest();
         final response = await authFrog.refresh(context);
         expect(response.statusCode, HttpStatus.badRequest);
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         setUpRequestWithLength(10241);
         final response = await authFrog.refresh(context);
-        expect(response.statusCode, HttpStatus.badRequest);
+        expect(response.statusCode, HttpStatus.requestEntityTooLarge);
       });
 
       test('proceeds when Content-Length is valid', () async {
-        setUpRequestWithLength(100);
+        setUpRequestWithLength(2);
         final response = await authFrog.refresh(context);
-        verify(() => request.json()).called(1);
+        verify(() => request.bytes()).called(1);
         expect(response.statusCode, HttpStatus.badRequest);
       });
     });

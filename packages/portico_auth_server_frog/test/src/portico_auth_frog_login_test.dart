@@ -28,6 +28,18 @@ void main() {
     late Request request;
     late AuthFrog authFrog;
 
+    void stubJsonPost(String body) {
+      final bytes = utf8.encode(body);
+      when(() => request.method).thenReturn(HttpMethod.post);
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '${bytes.length}',
+      });
+      when(
+        () => request.bytes(),
+      ).thenAnswer((_) => Stream<List<int>>.value(bytes));
+    }
+
     setUp(() {
       tokens = MockAuthTokensManager();
       credentials = MockAuthCredentialsManager();
@@ -41,17 +53,14 @@ void main() {
       );
 
       when(() => context.request).thenReturn(request);
+      when(() => request.method).thenReturn(HttpMethod.post);
     });
 
     test('returns 200 and tokens when credentials are valid', () async {
       const userId = 'test@example.com';
       const password = 'password123';
-      final body = jsonEncode({'user_id': userId, 'password': password});
+      stubJsonPost(jsonEncode({'user_id': userId, 'password': password}));
 
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => credentials.verifyCredentials(userId, password),
       ).thenAnswer((_) async => true);
@@ -106,12 +115,8 @@ void main() {
     test('returns 401 when credentials are invalid', () async {
       const userId = 'test@example.com';
       const password = 'wrong-password';
-      final body = jsonEncode({'user_id': userId, 'password': password});
+      stubJsonPost(jsonEncode({'user_id': userId, 'password': password}));
 
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => credentials.verifyCredentials(userId, password),
       ).thenThrow(const InvalidCredentialsException());
@@ -122,14 +127,7 @@ void main() {
     });
 
     test('returns 400 when body is missing username or password', () async {
-      final body = jsonEncode({
-        'user_id': 'test@example.com',
-      }); // missing password
-
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+      stubJsonPost(jsonEncode({'user_id': 'test@example.com'}));
 
       final response = await authFrog.login(context);
 
@@ -137,8 +135,7 @@ void main() {
     });
 
     test('returns 400 when body is not JSON', () async {
-      when(() => request.headers).thenReturn({'content-length': '10'});
-      when(() => request.json()).thenThrow(const FormatException());
+      stubJsonPost('not-valid-json');
 
       final response = await authFrog.login(context);
 
@@ -146,8 +143,11 @@ void main() {
     });
 
     test('returns 500 when unexpected error occurs', () async {
-      when(() => request.headers).thenReturn({'content-length': '10'});
-      when(() => request.json()).thenThrow(Exception('unexpected'));
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '10',
+      });
+      when(() => request.bytes()).thenThrow(Exception('unexpected'));
 
       final response = await authFrog.login(context);
 

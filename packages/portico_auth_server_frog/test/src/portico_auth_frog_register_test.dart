@@ -28,6 +28,18 @@ void main() {
     late Request request;
     late AuthFrog authFrog;
 
+    void stubJsonPost(String body) {
+      final bytes = utf8.encode(body);
+      when(() => request.method).thenReturn(HttpMethod.post);
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '${bytes.length}',
+      });
+      when(
+        () => request.bytes(),
+      ).thenAnswer((_) => Stream<List<int>>.value(bytes));
+    }
+
     setUp(() {
       tokens = MockAuthTokensManager();
       credentials = MockAuthCredentialsManager();
@@ -41,17 +53,14 @@ void main() {
       );
 
       when(() => context.request).thenReturn(request);
+      when(() => request.method).thenReturn(HttpMethod.post);
     });
 
     test('returns 200 and user view when registration is successful', () async {
       const userId = 'newuser@example.com';
       const password = 'Password123!';
-      final body = jsonEncode({'user_id': userId, 'password': password});
+      stubJsonPost(jsonEncode({'user_id': userId, 'password': password}));
 
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => credentials.registerUser(userId, password),
       ).thenAnswer((_) async {});
@@ -74,12 +83,8 @@ void main() {
     test('returns 409 when user already exists', () async {
       const userId = 'existing@example.com';
       const password = 'Password123!';
-      final body = jsonEncode({'user_id': userId, 'password': password});
+      stubJsonPost(jsonEncode({'user_id': userId, 'password': password}));
 
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => credentials.registerUser(userId, password),
       ).thenThrow(UserAlreadyExistsException(userId));
@@ -90,14 +95,7 @@ void main() {
     });
 
     test('returns 400 when body is missing username or password', () async {
-      final body = jsonEncode({
-        'user_id': 'test@example.com',
-      }); // missing password
-
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+      stubJsonPost(jsonEncode({'user_id': 'test@example.com'}));
 
       final response = await authFrog.register(context);
 
@@ -107,12 +105,8 @@ void main() {
     test('returns 400 when password is weak', () async {
       const userId = 'test@example.com';
       const password = 'weak';
-      final body = jsonEncode({'user_id': userId, 'password': password});
+      stubJsonPost(jsonEncode({'user_id': userId, 'password': password}));
 
-      when(
-        () => request.headers,
-      ).thenReturn({'content-length': '${body.length}'});
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => credentials.registerUser(userId, password),
       ).thenThrow(const InvalidCredentialsException('invalid password'));
@@ -123,8 +117,7 @@ void main() {
     });
 
     test('returns 400 when body is not JSON', () async {
-      when(() => request.headers).thenReturn({'content-length': '10'});
-      when(() => request.json()).thenThrow(const FormatException());
+      stubJsonPost('not-valid-json');
 
       final response = await authFrog.register(context);
 
@@ -132,8 +125,11 @@ void main() {
     });
 
     test('returns 500 when unexpected error occurs', () async {
-      when(() => request.headers).thenReturn({'content-length': '10'});
-      when(() => request.json()).thenThrow(Exception('unexpected'));
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '10',
+      });
+      when(() => request.bytes()).thenThrow(Exception('unexpected'));
 
       final response = await authFrog.register(context);
 

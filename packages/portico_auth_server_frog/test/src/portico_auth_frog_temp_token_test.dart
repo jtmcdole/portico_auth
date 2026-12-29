@@ -40,6 +40,7 @@ void main() {
       );
 
       when(() => context.request).thenReturn(request);
+      when(() => request.method).thenReturn(HttpMethod.post);
     });
 
     test('returns 200 and temp token when request is authorized', () async {
@@ -61,6 +62,7 @@ void main() {
       expect(response.statusCode, equals(HttpStatus.ok));
       expect(await response.body(), equals(tempToken));
       expect(response.headers['Content-Type'], equals('application/jwt'));
+      expect(response.headers['cache-control'], equals('no-store'));
 
       verify(() => tokens.generateTempToken(accessToken)).called(1);
     });
@@ -87,22 +89,49 @@ void main() {
       expect(response.statusCode, equals(HttpStatus.badRequest));
     });
 
-    test('returns 400 when manager throws exception', () async {
-      const accessToken = 'valid-access-token';
+    test(
+      'maps AccessTokenInvalid to 401, ArgumentError to 400, StateError to 429, and unexpected errors to 500',
+      () async {
+        const accessToken = 'valid-access-token';
 
-      final user = User(id: 'test-user', roles: [], metadata: {});
-      when(() => context.read<User>()).thenReturn(user);
-      when(
-        () => request.headers,
-      ).thenReturn({'authorization': 'Bearer $accessToken'});
+        final user = User(id: 'test-user', roles: [], metadata: {});
+        when(() => context.read<User>()).thenReturn(user);
+        when(
+          () => request.headers,
+        ).thenReturn({'authorization': 'Bearer $accessToken'});
 
-      when(
-        () => tokens.generateTempToken(accessToken),
-      ).thenThrow(Exception('failed'));
+        when(
+          () => tokens.generateTempToken(accessToken),
+        ).thenThrow(const AccessTokenInvalid('invalid'));
+        expect(
+          (await authFrog.generateTempToken(context)).statusCode,
+          equals(HttpStatus.unauthorized),
+        );
 
-      final response = await authFrog.generateTempToken(context);
+        when(
+          () => tokens.generateTempToken(accessToken),
+        ).thenThrow(ArgumentError('bad expiresIn'));
+        expect(
+          (await authFrog.generateTempToken(context)).statusCode,
+          equals(HttpStatus.badRequest),
+        );
 
-      expect(response.statusCode, equals(HttpStatus.badRequest));
-    });
+        when(
+          () => tokens.generateTempToken(accessToken),
+        ).thenThrow(StateError('cap exceeded'));
+        expect(
+          (await authFrog.generateTempToken(context)).statusCode,
+          equals(HttpStatus.tooManyRequests),
+        );
+
+        when(
+          () => tokens.generateTempToken(accessToken),
+        ).thenThrow(Exception('failed'));
+        expect(
+          (await authFrog.generateTempToken(context)).statusCode,
+          equals(HttpStatus.internalServerError),
+        );
+      },
+    );
   });
 }

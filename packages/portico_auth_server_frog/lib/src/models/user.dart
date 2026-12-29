@@ -19,6 +19,17 @@ class User extends Equatable {
   final List<UserRole> roles;
   final Map<String, dynamic> metadata;
 
+  /// Returns `true` if this user holds [role] for the exact [scope]
+  /// (`null` for global scope).
+  bool hasRole(String role, {String? scope}) {
+    for (final assignment in roles) {
+      if (assignment.role == role && assignment.scope == scope) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Map<String, dynamic> toJson() => _$UserToJson(this);
 
   @override
