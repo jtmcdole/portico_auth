@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:json_annotation/json_annotation.dart';
@@ -12,7 +13,7 @@ part 'roles_yaml.g.dart';
 /// An adapter for [AuthRolesStorageAdapter] using a YAML backend.
 class AuthRolesYaml implements AuthRolesStorageAdapter {
   /// Callback when the YAML content is updated.
-  void Function(String yaml) onYamlUpdate = (_) {};
+  FutureOr<void> Function(String yaml) onYamlUpdate = (_) {};
 
   final _roles = <String, Role>{};
   final _assignments = <(String, String, String?), RoleAssignment>{};
@@ -39,17 +40,20 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
       if (contents is YamlMap) {
         if (contents['kind'] == 'roles') {
           final rolesDoc = RolesDoc.fromJson(contents.asMap);
-          for (final role in rolesDoc.roles) {
-            _roles[role.name] = role;
-          }
-          for (final assignment in rolesDoc.assignments) {
-            final key = (
-              assignment.userId,
-              assignment.roleName,
-              assignment.scope,
-            );
-            _assignments[key] = assignment;
-          }
+          final nextRoles = <String, Role>{
+            for (final role in rolesDoc.roles) role.name: role,
+          };
+          final nextAssignments = <(String, String, String?), RoleAssignment>{
+            for (final assignment in rolesDoc.assignments)
+              (assignment.userId, assignment.roleName, assignment.scope):
+                  assignment,
+          };
+          _roles
+            ..clear()
+            ..addAll(nextRoles);
+          _assignments
+            ..clear()
+            ..addAll(nextAssignments);
           break;
         }
       }
@@ -66,7 +70,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
       throw RoleAlreadyExistsException(role.name);
     }
     _roles[role.name] = role;
-    _save();
+    await _save();
   }
 
   /// Updates an existing role in YAML storage.
@@ -79,7 +83,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
       throw RoleDoesNotExistException(role.name);
     }
     _roles[role.name] = role;
-    _save();
+    await _save();
   }
 
   /// Retrieves a role by name from YAML storage.
@@ -122,7 +126,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
       roleName: roleName,
       scope: scope,
     );
-    _save();
+    await _save();
   }
 
   /// Unassigns a role from a user in YAML storage.
@@ -137,7 +141,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
     validateRoleScope(scope);
 
     _assignments.remove((userId, roleName, scope));
-    _save();
+    await _save();
   }
 
   /// Unassigns all roles from the user with the given [userId] in YAML storage.
@@ -147,7 +151,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
     final before = _assignments.length;
     _assignments.removeWhere((key, _) => key.$1 == userId);
     if (_assignments.length != before) {
-      _save();
+      await _save();
     }
   }
 
@@ -180,7 +184,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
     ];
   }
 
-  void _save() {
+  Future<void> _save() async {
     final rolesYaml = [for (final role in _roles.values) role.toJson()];
     final assignmentsYaml = [
       for (final assignment in _assignments.values) assignment.toJson(),
@@ -192,7 +196,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
         'roles': rolesYaml,
         'assignments': assignmentsYaml,
       });
-    onYamlUpdate('$yaml');
+    await onYamlUpdate('$yaml');
   }
 }
 
