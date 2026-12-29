@@ -22,7 +22,7 @@ void main() {
       name: 'asdf',
       refreshToken: '1234',
       accessToken: '5678',
-      expirationDate: DateTime(2025, 12, 29, 8, 34, 16),
+      expirationDate: DateTime.utc(2025, 12, 29, 8, 34, 16),
     );
 
     final json = set.toJson();
@@ -31,7 +31,7 @@ void main() {
       'name': 'asdf',
       'refresh_token': '1234',
       'access_token': '5678',
-      'expiration_date': '2025-12-29T08:34:16.000',
+      'expiration_date': '2025-12-29T08:34:16.000Z',
     });
   });
 

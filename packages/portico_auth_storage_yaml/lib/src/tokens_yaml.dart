@@ -1,9 +1,9 @@
 import 'dart:collection';
 
+import 'package:json_annotation/json_annotation.dart';
 import 'package:portico_auth_tokens/portico_auth_tokens.dart'
     hide DateConverter;
 import 'package:yaml/yaml.dart';
-import 'package:json_annotation/json_annotation.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
 import 'extensions.dart';
@@ -86,8 +86,8 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       serial: serial,
       userId: userId,
       name: name,
-      initialTime: initial,
-      lastTime: lastUpdate,
+      initialTime: initial.toUtc(),
+      lastTime: lastUpdate.toUtc(),
       counter: counter.toInt(),
     );
     _save();
@@ -112,16 +112,59 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required num counter,
   }) async {
     final record = _memory['$serial+$userId'];
-    if (record == null) throw 'missing record';
+    if (record == null) {
+      throw const RefreshTokenInvalid('missing record');
+    }
     _memory['$serial+$userId'] = Credential(
       serial: serial,
       userId: userId,
       name: record.name,
       initialTime: record.initialTime,
-      lastTime: lastUpdate,
+      lastTime: lastUpdate.toUtc(),
       counter: counter.toInt(),
     );
     _save();
+  }
+
+  @override
+  Future<RefreshRotationResult> compareAndIncrementRefreshTokenCounter({
+    required String serial,
+    required String userId,
+    required num expectedCounter,
+    required num newCounter,
+    required DateTime lastUpdate,
+  }) async {
+    final key = '$serial+$userId';
+    final record = _memory[key];
+    if (record == null) return RefreshRotationResult.missing;
+    if (record.counter != expectedCounter) {
+      return RefreshRotationResult.counterMismatch;
+    }
+    _memory[key] = Credential(
+      serial: serial,
+      userId: userId,
+      name: record.name,
+      initialTime: record.initialTime,
+      lastTime: lastUpdate.toUtc(),
+      counter: newCounter.toInt(),
+    );
+    _save();
+    return RefreshRotationResult.rotated;
+  }
+
+  @override
+  Future<int> pruneExpiredRefreshTokens(DateTime cutoff) async {
+    final utcCutoff = cutoff.toUtc();
+    var removed = 0;
+    _memory.removeWhere((_, record) {
+      if (record.lastTime.toUtc().isBefore(utcCutoff)) {
+        removed++;
+        return true;
+      }
+      return false;
+    });
+    if (removed > 0) _save();
+    return removed;
   }
 
   void _save() {

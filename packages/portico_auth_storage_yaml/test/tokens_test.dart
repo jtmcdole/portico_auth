@@ -1,4 +1,5 @@
 import 'package:portico_auth_storage_yaml/src/tokens_yaml.dart';
+import 'package:portico_auth_tokens/portico_auth_tokens.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -191,4 +192,113 @@ credentials:
       [],
     );
   });
+
+  test(
+    'updateRefreshTokenCounter throws RefreshTokenInvalid on missing record',
+    () async {
+      final auth = AuthTokensYaml();
+      await expectLater(
+        () => auth.updateRefreshTokenCounter(
+          serial: 'missing',
+          userId: 'fu@fu.com',
+          lastUpdate: DateTime.utc(2026),
+          counter: 2,
+        ),
+        throwsA(isA<RefreshTokenInvalid>()),
+      );
+    },
+  );
+
+  test(
+    'concurrent compareAndIncrementRefreshTokenCounter allows exactly one winner',
+    () async {
+      final auth = AuthTokensYaml();
+      final now = DateTime.utc(2026, 6, 1, 12);
+      await auth.recordRefreshToken(
+        serial: 's-yaml',
+        userId: 'alice',
+        initial: now,
+        lastUpdate: now,
+        counter: 1,
+        name: 'dev',
+      );
+
+      final results = await Future.wait([
+        auth.compareAndIncrementRefreshTokenCounter(
+          serial: 's-yaml',
+          userId: 'alice',
+          expectedCounter: 1,
+          newCounter: 2,
+          lastUpdate: now.add(const Duration(minutes: 1)),
+        ),
+        auth.compareAndIncrementRefreshTokenCounter(
+          serial: 's-yaml',
+          userId: 'alice',
+          expectedCounter: 1,
+          newCounter: 2,
+          lastUpdate: now.add(const Duration(minutes: 1)),
+        ),
+      ]);
+
+      expect(
+        results.where((r) => r == RefreshRotationResult.rotated),
+        hasLength(1),
+      );
+      expect(
+        results.where((r) => r == RefreshRotationResult.counterMismatch),
+        hasLength(1),
+      );
+      expect(
+        await auth.compareAndIncrementRefreshTokenCounter(
+          serial: 'missing',
+          userId: 'alice',
+          expectedCounter: 1,
+          newCounter: 2,
+          lastUpdate: now,
+        ),
+        RefreshRotationResult.missing,
+      );
+    },
+  );
+
+  test(
+    'pruneExpiredRefreshTokens removes expired records and emits update only when changed',
+    () async {
+      final auth = AuthTokensYaml();
+      await auth.recordRefreshToken(
+        serial: 'old',
+        userId: 'alice',
+        initial: DateTime.utc(2026, 1, 1),
+        lastUpdate: DateTime.utc(2026, 1, 1),
+        counter: 1,
+        name: 'd1',
+      );
+      await auth.recordRefreshToken(
+        serial: 'fresh',
+        userId: 'alice',
+        initial: DateTime.utc(2026, 6, 1),
+        lastUpdate: DateTime.utc(2026, 6, 1),
+        counter: 1,
+        name: 'd2',
+      );
+
+      final updates = <String>[];
+      auth.onYamlUpdate = updates.add;
+
+      expect(await auth.pruneExpiredRefreshTokens(DateTime.utc(2026, 4, 1)), 1);
+      expect(updates, hasLength(1));
+      expect(
+        await auth.getRefreshTokenCounter(serial: 'old', userId: 'alice'),
+        isEmpty,
+      );
+      expect(
+        await auth.getRefreshTokenCounter(serial: 'fresh', userId: 'alice'),
+        [1],
+      );
+
+      // Second prune with nothing to remove must not rewrite YAML.
+      expect(await auth.pruneExpiredRefreshTokens(DateTime.utc(2026, 4, 1)), 0);
+      expect(updates, hasLength(1));
+    },
+  );
 }

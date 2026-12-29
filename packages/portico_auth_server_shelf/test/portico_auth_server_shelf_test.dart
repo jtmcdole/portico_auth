@@ -106,35 +106,41 @@ void main() {
       );
     });
 
-    test('removes one-time use tokens', () async {
-      final token = authService.generateAccessToken(
-        'john@doe.net',
-        name: 'testing test tester',
-        serial: '12345',
-        extraClaims: {
-          'random': ['api/fu', 'api/bar'],
-        },
-      );
+    test(
+      'rejects one-time temp tokens on standard middleware and consumes via validateTempToken',
+      () async {
+        final token = authService.generateAccessToken(
+          'john@doe.net',
+          name: 'testing test tester',
+          serial: '12345',
+          extraClaims: {
+            'random': ['api/fu', 'api/bar'],
+          },
+        );
 
-      expect(authService.oneTimeTokens, isEmpty);
+        expect(authService.oneTimeTokens, isEmpty);
 
-      final tempToken = await authService.generateTempToken(token);
+        final tempToken = await authService.generateTempToken(token);
 
-      expect(authService.oneTimeTokens, isNotEmpty);
+        expect(authService.oneTimeTokens, isNotEmpty);
 
-      var response = handler(
-        Request(
-          'PUT',
-          Uri.parse('https://example.com/api/onetimeuse'),
-          headers: {'authorization': 'Bearer $tempToken'},
-        ),
-      );
+        // Standard middleware rejects temp+jwt by default (F-11).
+        final response = await handler(
+          Request(
+            'PUT',
+            Uri.parse('https://example.com/api/onetimeuse'),
+            headers: {'authorization': 'Bearer $tempToken'},
+          ),
+        );
+        expect(response.statusCode, 401);
+        expect(authService.oneTimeTokens, isNotEmpty);
 
-      expect(response, completes);
-      var sup = await response;
-      expect(sup.statusCode, 200);
-      expect(authService.oneTimeTokens, isEmpty);
-    });
+        // Dedicated temp-token validation accepts and consumes it once.
+        final record = await authService.validateTempToken(tempToken);
+        expect(record.userId, 'john@doe.net');
+        expect(authService.oneTimeTokens, isEmpty);
+      },
+    );
   });
 
   group('refresh', () {
@@ -301,8 +307,9 @@ void main() {
 
       final body = await sup.readAsString();
       final jwt = JsonWebSignature.fromCompactSerialization(body);
-      expect(jwt.verify(authService.jwkStore), completion(true));
-      final payload = (await jwt.getPayload(authService.jwkStore)).jsonContent;
+      final verifyStore = JsonWebKeyStore()..addKey(key);
+      expect(jwt.verify(verifyStore), completion(true));
+      final payload = (await jwt.getPayload(verifyStore)).jsonContent;
 
       expect(
         payload['exp'],

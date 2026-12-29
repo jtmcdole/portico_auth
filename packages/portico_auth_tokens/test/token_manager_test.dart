@@ -360,7 +360,10 @@ void main() {
       );
       final tempToken = await authService.generateTempToken(mint.accessToken);
       expect(tempToken, isNotEmpty);
-      final payload = await authService.getPayload(tempToken);
+      final payload = await authService.getPayload(
+        tempToken,
+        allowTempToken: true,
+      );
       final data = payload.jsonContent;
       expect(data['sub'], kUserId);
       expect(data['jti'], isNotNull);
@@ -386,8 +389,7 @@ void main() {
         expiresIn: Duration(seconds: 1),
       );
       expect(authService.oneTimeTokens, isNotEmpty);
-      // Maybe use fake_async?
-      await Future.delayed(const Duration(seconds: 2));
+      now = now.add(const Duration(seconds: 2));
       expect(authService.oneTimeTokens, isEmpty);
     });
   });
