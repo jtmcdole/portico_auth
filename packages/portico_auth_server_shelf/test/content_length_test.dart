@@ -64,23 +64,21 @@ void main() {
     group('login', () {
       final url = Uri.parse('http://localhost/login');
 
-      test('returns BadRequest when Content-Length is missing', () async {
+      test('returns BadRequest when chunked stream is empty', () async {
         final request = makeRequestMissingLength('POST', url);
         final response = await authShelf.login(request);
         expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(await response.readAsString(), contains('Invalid JSON'));
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         final request = makeRequestWithHeader('POST', url, '10241');
         final response = await authShelf.login(request);
-        expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(response.statusCode, 413);
+        expect(await response.readAsString(), contains('Payload too large'));
       });
 
       test('proceeds (fails on body) when Content-Length is valid', () async {
-        // We provide a valid content length but empty body, so it will fail on JSON decode or missing fields
-        // But NOT "Invalid payload size"
         final request = Request(
           'POST',
           url,
@@ -90,8 +88,7 @@ void main() {
         final response = await authShelf.login(request);
 
         final body = await response.readAsString();
-        // It should fail on "Missing userId or password" because body is empty json object
-        expect(body, isNot('Invalid payload size'));
+        expect(body, contains('Missing user_id or password'));
         expect(response.statusCode, 400);
       });
     });
@@ -99,58 +96,54 @@ void main() {
     group('register', () {
       final url = Uri.parse('http://localhost/register');
 
-      test('returns BadRequest when Content-Length is missing', () async {
+      test('returns BadRequest when chunked stream is empty', () async {
         final request = makeRequestMissingLength('POST', url);
         final response = await authShelf.register(request);
         expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(await response.readAsString(), contains('Invalid JSON'));
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         final request = makeRequestWithHeader('POST', url, '10241');
         final response = await authShelf.register(request);
-        expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(response.statusCode, 413);
+        expect(await response.readAsString(), contains('Payload too large'));
       });
     });
 
     group('refresh', () {
       final url = Uri.parse('http://localhost/token');
 
-      test('returns BadRequest when Content-Length is missing', () async {
+      test('returns BadRequest when chunked stream is empty', () async {
         final request = makeRequestMissingLength('POST', url);
         final response = await authShelf.refresh(request);
         expect(response.statusCode, 400);
-        // This handler might return "Bad Request" first if content-type check passes?
-        // Wait, content-length check is after content-type check.
-        // Let's ensure content-type is set.
-        // It returns "Invalid payload size" if content-length check fails.
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(await response.readAsString(), contains('Invalid JSON'));
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         final request = makeRequestWithHeader('POST', url, '10241');
         final response = await authShelf.refresh(request);
-        expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(response.statusCode, 413);
+        expect(await response.readAsString(), contains('Payload too large'));
       });
     });
 
     group('logout', () {
       final url = Uri.parse('http://localhost/invalidate');
 
-      test('returns BadRequest when Content-Length is missing', () async {
+      test('returns BadRequest when chunked stream is empty', () async {
         final request = makeRequestMissingLength('POST', url);
         final response = await authShelf.logout(request);
         expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(await response.readAsString(), contains('Invalid JSON'));
       });
 
-      test('returns BadRequest when Content-Length > 10KB', () async {
+      test('returns 413 when Content-Length > 10KB', () async {
         final request = makeRequestWithHeader('POST', url, '10241');
         final response = await authShelf.logout(request);
-        expect(response.statusCode, 400);
-        expect(await response.readAsString(), 'Invalid payload size');
+        expect(response.statusCode, 413);
+        expect(await response.readAsString(), contains('Payload too large'));
       });
     });
   });

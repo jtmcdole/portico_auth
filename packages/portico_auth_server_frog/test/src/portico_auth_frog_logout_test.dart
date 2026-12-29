@@ -34,6 +34,9 @@ void main() {
         credentials: credentials,
         roles: roles,
       );
+      when(
+        () => context.request,
+      ).thenReturn(Request.post(Uri.parse('https://example.com/logout')));
     });
 
     test('returns 204 when logout is successful', () async {
@@ -59,7 +62,7 @@ void main() {
     test('returns 401 when user is not authenticated', () async {
       when(
         () => context.read<User>(),
-      ).thenThrow(Exception('User not found in context'));
+      ).thenThrow(StateError('User not found in context'));
 
       final response = await authFrog.logout(context);
 

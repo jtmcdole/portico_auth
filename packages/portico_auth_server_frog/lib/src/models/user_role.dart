@@ -5,15 +5,15 @@ part 'user_role.g.dart';
 
 @JsonSerializable()
 class UserRole extends Equatable {
-  const UserRole({required this.role, this.scope = ''});
+  const UserRole({required this.role, this.scope});
 
   factory UserRole.fromJson(Map<String, dynamic> json) =>
       _$UserRoleFromJson(json);
 
   final String role;
 
-  @JsonKey(defaultValue: '')
-  final String scope;
+  /// The optional resource scope for this role (`null` indicates global scope).
+  final String? scope;
 
   Map<String, dynamic> toJson() => _$UserRoleToJson(this);
 

@@ -81,7 +81,7 @@ void main() {
         expect(response, completes);
         var sup = await response;
         expect(sup.statusCode, 401);
-        expect(sup.readAsString(), completion('Unauthorized'));
+        expect(sup.readAsString(), completion(contains('Unauthorized')));
       }
 
       await expectUnauthorized(
@@ -150,8 +150,7 @@ void main() {
       var response = await handler(
         Request('PUT', Uri.parse('https://example.com/api/getAccesToken')),
       );
-      expect(response.statusCode, 400);
-      expect(response.readAsString(), completion('Bad Request'));
+      expect(response.statusCode, 415);
 
       response = await handler(
         Request(
@@ -162,7 +161,7 @@ void main() {
         ),
       );
       expect(response.statusCode, 400);
-      expect(response.readAsString(), completion('Bad Request'));
+      expect(response.readAsString(), completion(contains('Bad Request')));
     });
 
     test('gets new access and refresh token', () async {
@@ -196,8 +195,7 @@ void main() {
       var response = await handler(
         Request('PUT', Uri.parse('https://example.com/api/getAccesToken')),
       );
-      expect(response.statusCode, 400);
-      expect(response.readAsString(), completion('Bad Request'));
+      expect(response.statusCode, 415);
 
       response = await handler(
         Request(
@@ -208,7 +206,7 @@ void main() {
         ),
       );
       expect(response.statusCode, 400);
-      expect(response.readAsString(), completion('Bad Request'));
+      expect(response.readAsString(), completion(contains('Bad Request')));
     });
 
     test('returns error when bad information', () async {
@@ -223,7 +221,7 @@ void main() {
         ),
       );
       expect(response.statusCode, 400);
-      expect(response.readAsString(), completion('Bad Request'));
+      expect(response.readAsString(), completion(contains('Invalid JSON')));
     });
 
     test('burns the refresh token', () async {
@@ -385,10 +383,7 @@ void main() {
       );
 
       expect(response.statusCode, 403);
-      expect(
-        response.readAsString(),
-        completion(contains('Insufficient permissions')),
-      );
+      expect(response.readAsString(), completion(contains('Forbidden')));
     });
 
     test('returns 401 if missing JWT', () async {
@@ -418,10 +413,7 @@ void main() {
         );
 
         expect(response.statusCode, 401);
-        expect(
-          response.readAsString(),
-          completion(contains('Unauthorized: asdf')),
-        );
+        expect(response.readAsString(), completion(contains('Unauthorized')));
       });
 
       test('converts ForbiddenException', () async {
@@ -434,10 +426,7 @@ void main() {
         );
 
         expect(response.statusCode, 403);
-        expect(
-          response.readAsString(),
-          completion(contains('Forbidden: asdf')),
-        );
+        expect(response.readAsString(), completion(contains('Forbidden')));
       });
 
       test('converts anything else to internal', () async {
@@ -452,7 +441,7 @@ void main() {
         expect(response.statusCode, 500);
         expect(
           response.readAsString(),
-          completion(contains('Internal Server Error')),
+          completion(contains('Internal server error')),
         );
       });
     });

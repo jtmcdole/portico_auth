@@ -130,10 +130,12 @@ void main() {
 
         final response = await shelfService.refresh(request);
         expect(response.statusCode, 401);
-        expect(response.readAsString(), completion(contains('expired')));
+        final responseBody = await response.readAsString();
+        expect(responseBody, contains('Invalid refresh token'));
+        expect(responseBody, isNot(contains('expired')));
       });
 
-      test('returns 400 on unexpected error', () async {
+      test('returns 500 on unexpected error', () async {
         when(
           () => tokens.getPayload(any(), isRefreshToken: true),
         ).thenThrow(Exception('boom'));
@@ -150,7 +152,7 @@ void main() {
         );
 
         final response = await shelfService.refresh(request);
-        expect(response.statusCode, 400);
+        expect(response.statusCode, 500);
       });
     });
 
@@ -175,7 +177,7 @@ void main() {
         expect(response.statusCode, 401);
       });
 
-      test('returns 400 on unexpected error', () async {
+      test('returns 500 on unexpected error', () async {
         when(
           () => tokens.getPayload(any(), isRefreshToken: true),
         ).thenThrow(Exception('boom'));
@@ -192,7 +194,7 @@ void main() {
         );
 
         final response = await shelfService.logout(request);
-        expect(response.statusCode, 400);
+        expect(response.statusCode, 500);
       });
     });
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:portico_auth_credentials/portico_auth_credentials.dart';
 import 'package:portico_auth_roles/portico_auth_roles.dart';
@@ -10,8 +11,6 @@ import 'package:test/test.dart';
 
 class MockRequestContext extends Mock implements RequestContext {}
 
-class MockRequest extends Mock implements Request {}
-
 class FakeHashAdapter implements HashAdapter {
   @override
   Future<List<int>> hash(String password, List<int> salt) async {
@@ -22,6 +21,18 @@ class FakeHashAdapter implements HashAdapter {
   Future<List<int>> salt() async {
     return [1, 2, 3, 4];
   }
+}
+
+Request _jsonPost(String path, Map<String, dynamic> body) {
+  final encoded = jsonEncode(body);
+  return Request.post(
+    Uri.parse('https://example.com$path'),
+    headers: {
+      'content-type': 'application/json',
+      'content-length': '${utf8.encode(encoded).length}',
+    },
+    body: encoded,
+  );
 }
 
 void main() {
@@ -56,6 +67,10 @@ void main() {
       );
     });
 
+    tearDownAll(() {
+      tokens.close();
+    });
+
     test(
       'Full Flow: Register -> Login -> Authenticate -> Refresh -> Logout',
       () async {
@@ -64,14 +79,9 @@ void main() {
 
         // 1. Register
         final registerContext = MockRequestContext();
-        final registerRequest = MockRequest();
-        when(() => registerContext.request).thenReturn(registerRequest);
-        when(
-          () => registerRequest.headers,
-        ).thenReturn({'content-length': '100'});
-        when(
-          () => registerRequest.json(),
-        ).thenAnswer((_) async => {'user_id': username, 'password': password});
+        when(() => registerContext.request).thenReturn(
+          _jsonPost('/register', {'user_id': username, 'password': password}),
+        );
 
         final registerResponse = await authFrog.register(registerContext);
         expect(registerResponse.statusCode, equals(HttpStatus.ok));
@@ -80,12 +90,9 @@ void main() {
 
         // 2. Login
         final loginContext = MockRequestContext();
-        final loginRequest = MockRequest();
-        when(() => loginContext.request).thenReturn(loginRequest);
-        when(() => loginRequest.headers).thenReturn({'content-length': '100'});
-        when(
-          () => loginRequest.json(),
-        ).thenAnswer((_) async => {'user_id': username, 'password': password});
+        when(() => loginContext.request).thenReturn(
+          _jsonPost('/login', {'user_id': username, 'password': password}),
+        );
 
         final loginResponse = await authFrog.login(loginContext);
         expect(loginResponse.statusCode, equals(HttpStatus.ok));
@@ -108,14 +115,9 @@ void main() {
 
         // 4. Refresh
         final refreshContext = MockRequestContext();
-        final refreshRequest = MockRequest();
-        when(() => refreshContext.request).thenReturn(refreshRequest);
         when(
-          () => refreshRequest.headers,
-        ).thenReturn({'content-length': '100'});
-        when(
-          () => refreshRequest.json(),
-        ).thenAnswer((_) async => {'refresh_token': refreshToken});
+          () => refreshContext.request,
+        ).thenReturn(_jsonPost('/refresh', {'refresh_token': refreshToken}));
 
         final refreshResponse = await authFrog.refresh(refreshContext);
         expect(refreshResponse.statusCode, equals(HttpStatus.ok));
@@ -134,27 +136,29 @@ void main() {
         expect(authenticatedUser2!.id, equals(username));
         expect(authenticatedUser2.metadata['serial'], equals(serial));
 
-        // 6. Logout
+        // 6. Logout (Bearer fallback with empty POST body)
         final logoutContext = MockRequestContext();
+        when(
+          () => logoutContext.request,
+        ).thenReturn(Request.post(Uri.parse('https://example.com/logout')));
         when(() => logoutContext.read<User>()).thenReturn(authenticatedUser2);
 
         final logoutResponse = await authFrog.logout(logoutContext);
         expect(logoutResponse.statusCode, equals(HttpStatus.noContent));
 
         // 7. Try Refresh again (should fail as it was rotated and then logged out)
-        final refreshResponse2 = await authFrog.refresh(refreshContext);
+        final refreshContext2 = MockRequestContext();
+        when(
+          () => refreshContext2.request,
+        ).thenReturn(_jsonPost('/refresh', {'refresh_token': refreshToken}));
+        final refreshResponse2 = await authFrog.refresh(refreshContext2);
         expect(refreshResponse2.statusCode, equals(HttpStatus.unauthorized));
 
         // 8. Try Refresh with new token (should also fail because logout revoked the serial)
         final refreshContext3 = MockRequestContext();
-        final refreshRequest3 = MockRequest();
-        when(() => refreshContext3.request).thenReturn(refreshRequest3);
         when(
-          () => refreshRequest3.headers,
-        ).thenReturn({'content-length': '100'});
-        when(
-          () => refreshRequest3.json(),
-        ).thenAnswer((_) async => {'refresh_token': newRefreshToken});
+          () => refreshContext3.request,
+        ).thenReturn(_jsonPost('/refresh', {'refresh_token': newRefreshToken}));
 
         final refreshResponse3 = await authFrog.refresh(refreshContext3);
         expect(refreshResponse3.statusCode, equals(HttpStatus.unauthorized));

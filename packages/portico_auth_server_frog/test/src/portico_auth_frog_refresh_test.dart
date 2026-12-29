@@ -32,6 +32,18 @@ void main() {
     late Request request;
     late AuthFrog authFrog;
 
+    void stubJsonPost(String body) {
+      final bytes = utf8.encode(body);
+      when(() => request.method).thenReturn(HttpMethod.post);
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '${bytes.length}',
+      });
+      when(
+        () => request.bytes(),
+      ).thenAnswer((_) => Stream<List<int>>.value(bytes));
+    }
+
     setUp(() {
       tokens = MockAuthTokensManager();
       storage = MockAuthCredentialsStorageAdapter();
@@ -46,11 +58,12 @@ void main() {
       );
 
       when(() => context.request).thenReturn(request);
+      when(() => request.method).thenReturn(HttpMethod.post);
+      when(() => request.headers).thenReturn({
+        'content-type': 'application/json',
+        'content-length': '10',
+      });
 
-      // Setup default mock for headers to avoid null errors if checked
-      when(() => request.headers).thenReturn({'content-length': '10'});
-
-      // Default mock for createUser and others if needed
       when(
         () => storage.createUser(
           userId: any(named: 'userId'),
@@ -64,9 +77,7 @@ void main() {
     test('returns 200 and new tokens when refresh token is valid', () async {
       const refreshToken = 'valid-refresh-token';
       const username = 'test@example.com';
-      final body = jsonEncode({'refresh_token': refreshToken});
-
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+      stubJsonPost(jsonEncode({'refresh_token': refreshToken}));
 
       final payload = MockJosePayload();
       when(() => payload.jsonContent).thenReturn({'sub': username});
@@ -119,9 +130,7 @@ void main() {
       () async {
         const refreshToken = 'valid-refresh-token';
         const username = 'test@example.com';
-        final body = jsonEncode({'refresh_token': refreshToken});
-
-        when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+        stubJsonPost(jsonEncode({'refresh_token': refreshToken}));
 
         final payload = MockJosePayload();
         when(() => payload.jsonContent).thenReturn({'sub': username});
@@ -187,9 +196,7 @@ void main() {
     test('returns 401 when user no longer exists', () async {
       const refreshToken = 'valid-token';
       const username = 'deleted@example.com';
-      final body = jsonEncode({'refresh_token': refreshToken});
-
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+      stubJsonPost(jsonEncode({'refresh_token': refreshToken}));
 
       final payload = MockJosePayload();
       when(() => payload.jsonContent).thenReturn({'sub': username});
@@ -208,9 +215,8 @@ void main() {
 
     test('returns 401 when refresh token is invalid', () async {
       const refreshToken = 'invalid-token';
-      final body = jsonEncode({'refresh_token': refreshToken});
+      stubJsonPost(jsonEncode({'refresh_token': refreshToken}));
 
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => tokens.getPayload(refreshToken, isRefreshToken: true),
       ).thenThrow(const RefreshTokenInvalid('invalid'));
@@ -222,9 +228,8 @@ void main() {
 
     test('returns 401 when refresh token is a replay attack', () async {
       const refreshToken = 'reused-token';
-      final body = jsonEncode({'refresh_token': refreshToken});
+      stubJsonPost(jsonEncode({'refresh_token': refreshToken}));
 
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
       when(
         () => tokens.getPayload(refreshToken, isRefreshToken: true),
       ).thenThrow(const RefreshTokenInvalid('potential replay attack'));
@@ -235,9 +240,7 @@ void main() {
     });
 
     test('returns 400 when body is missing refresh_token', () async {
-      final body = jsonEncode({'something': 'else'});
-
-      when(() => request.json()).thenAnswer((_) async => jsonDecode(body));
+      stubJsonPost(jsonEncode({'something': 'else'}));
 
       final response = await authFrog.refresh(context);
 
@@ -245,7 +248,7 @@ void main() {
     });
 
     test('returns 400 when body is not JSON', () async {
-      when(() => request.json()).thenThrow(const FormatException());
+      stubJsonPost('not-valid-json');
 
       final response = await authFrog.refresh(context);
 
@@ -253,7 +256,7 @@ void main() {
     });
 
     test('returns 500 when unexpected error occurs', () async {
-      when(() => request.json()).thenThrow(Exception('unexpected'));
+      when(() => request.bytes()).thenThrow(Exception('unexpected'));
 
       final response = await authFrog.refresh(context);
 

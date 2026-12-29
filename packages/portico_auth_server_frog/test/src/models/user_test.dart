@@ -10,7 +10,7 @@ void main() {
     ];
     const rolesJson = [
       {'role': 'admin', 'scope': 'global'},
-      {'role': 'editor', 'scope': ''},
+      {'role': 'editor', 'scope': null},
     ];
     const metadata = {'iat': 1234567890, 'exp': 1234567899};
 
