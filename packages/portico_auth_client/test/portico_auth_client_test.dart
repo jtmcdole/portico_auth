@@ -48,11 +48,11 @@ void main() {
       when(() => mockNetwork.logout(any())).thenAnswer((_) async {});
 
       authClient = AuthClient(
-        loginUrl: Uri.parse('http://localhost/login'),
-        registerUrl: Uri.parse('http://localhost/register'),
-        refreshUrl: Uri.parse('http://localhost/refresh'),
-        logoutUrl: Uri.parse('http://localhost/logout'),
-        updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+        loginUrl: Uri.parse('https://localhost/login'),
+        registerUrl: Uri.parse('https://localhost/register'),
+        refreshUrl: Uri.parse('https://localhost/refresh'),
+        logoutUrl: Uri.parse('https://localhost/logout'),
+        updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
         storage: storage,
         networkClient: mockNetwork,
       );
@@ -79,11 +79,11 @@ void main() {
         );
 
         final newClient = AuthClient(
-          loginUrl: Uri.parse('http://localhost/login'),
-          registerUrl: Uri.parse('http://localhost/register'),
-          refreshUrl: Uri.parse('http://localhost/refresh'),
-          logoutUrl: Uri.parse('http://localhost/logout'),
-          updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+          loginUrl: Uri.parse('https://localhost/login'),
+          registerUrl: Uri.parse('https://localhost/register'),
+          refreshUrl: Uri.parse('https://localhost/refresh'),
+          logoutUrl: Uri.parse('https://localhost/logout'),
+          updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
 
           storage: storage,
           networkClient: mockNetwork,
@@ -203,11 +203,11 @@ void main() {
         );
 
         final testClient = AuthClient(
-          loginUrl: Uri.parse('http://localhost/login'),
-          registerUrl: Uri.parse('http://localhost/register'),
-          refreshUrl: Uri.parse('http://localhost/refresh'),
-          logoutUrl: Uri.parse('http://localhost/logout'),
-          updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+          loginUrl: Uri.parse('https://localhost/login'),
+          registerUrl: Uri.parse('https://localhost/register'),
+          refreshUrl: Uri.parse('https://localhost/refresh'),
+          logoutUrl: Uri.parse('https://localhost/logout'),
+          updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
           storage: storage,
           networkClient: mockNetwork,
         );
@@ -268,11 +268,11 @@ void main() {
         );
 
         final newClient = AuthClient(
-          loginUrl: Uri.parse('http://localhost/login'),
-          registerUrl: Uri.parse('http://localhost/register'),
-          refreshUrl: Uri.parse('http://localhost/refresh'),
-          logoutUrl: Uri.parse('http://localhost/logout'),
-          updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+          loginUrl: Uri.parse('https://localhost/login'),
+          registerUrl: Uri.parse('https://localhost/register'),
+          refreshUrl: Uri.parse('https://localhost/refresh'),
+          logoutUrl: Uri.parse('https://localhost/logout'),
+          updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
 
           storage: storage,
           networkClient: mockNetwork,
@@ -304,11 +304,11 @@ void main() {
           );
 
           final newClient = AuthClient(
-            loginUrl: Uri.parse('http://localhost/login'),
-            registerUrl: Uri.parse('http://localhost/register'),
-            refreshUrl: Uri.parse('http://localhost/refresh'),
-            logoutUrl: Uri.parse('http://localhost/logout'),
-            updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+            loginUrl: Uri.parse('https://localhost/login'),
+            registerUrl: Uri.parse('https://localhost/register'),
+            refreshUrl: Uri.parse('https://localhost/refresh'),
+            logoutUrl: Uri.parse('https://localhost/logout'),
+            updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
 
             storage: storage,
             networkClient: mockNetwork,
@@ -346,11 +346,11 @@ void main() {
           );
 
           final newClient = AuthClient(
-            loginUrl: Uri.parse('http://localhost/login'),
-            registerUrl: Uri.parse('http://localhost/register'),
-            refreshUrl: Uri.parse('http://localhost/refresh'),
-            logoutUrl: Uri.parse('http://localhost/logout'),
-            updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+            loginUrl: Uri.parse('https://localhost/login'),
+            registerUrl: Uri.parse('https://localhost/register'),
+            refreshUrl: Uri.parse('https://localhost/refresh'),
+            logoutUrl: Uri.parse('https://localhost/logout'),
+            updatePasswordUrl: Uri.parse('https://localhost/updatePassword'),
 
             storage: storage,
             networkClient: mockNetwork,
@@ -387,11 +387,13 @@ void main() {
               );
 
               final newClient = AuthClient(
-                loginUrl: Uri.parse('http://localhost/login'),
-                registerUrl: Uri.parse('http://localhost/register'),
-                refreshUrl: Uri.parse('http://localhost/refresh'),
-                logoutUrl: Uri.parse('http://localhost/logout'),
-                updatePasswordUrl: Uri.parse('http://localhost/updatePassword'),
+                loginUrl: Uri.parse('https://localhost/login'),
+                registerUrl: Uri.parse('https://localhost/register'),
+                refreshUrl: Uri.parse('https://localhost/refresh'),
+                logoutUrl: Uri.parse('https://localhost/logout'),
+                updatePasswordUrl: Uri.parse(
+                  'https://localhost/updatePassword',
+                ),
                 storage: storage,
                 networkClient: mockNetwork,
                 clock: Clock.fixed(DateTime(2025, 1, 1, 12, 0, 0)),

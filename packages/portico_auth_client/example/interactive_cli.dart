@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:portico_auth_client/portico_auth_client.dart';
 
 void main() async {
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: allowInsecureHttp is enabled solely
+  // for local loopback development. Production deployments must use HTTPS.
   final baseUrl = Uri.parse('http://localhost:8080/');
   final client = AuthClient(
     loginUrl: baseUrl.resolve('login'),
@@ -9,6 +11,7 @@ void main() async {
     refreshUrl: baseUrl.resolve('refresh'),
     logoutUrl: baseUrl.resolve('logout'),
     updatePasswordUrl: baseUrl.resolve('updatePassword'),
+    allowInsecureHttp: true,
   );
 
   print('╔══════════════════════════════════════════╗');
@@ -55,11 +58,25 @@ void main() async {
   client.close();
 }
 
+String? _readPassword(String prompt) {
+  stdout.write(prompt);
+  if (!stdin.hasTerminal) {
+    return stdin.readLineSync();
+  }
+  final previousEchoMode = stdin.echoMode;
+  stdin.echoMode = false;
+  try {
+    return stdin.readLineSync();
+  } finally {
+    stdin.echoMode = previousEchoMode;
+    stdout.writeln();
+  }
+}
+
 Future<void> _register(AuthClient client) async {
   stdout.write('Enter userId: ');
   final userId = stdin.readLineSync();
-  stdout.write('Enter password: ');
-  final password = stdin.readLineSync();
+  final password = _readPassword('Enter password: ');
 
   if (userId == null ||
       userId.isEmpty ||
@@ -81,8 +98,7 @@ Future<void> _register(AuthClient client) async {
 Future<void> _login(AuthClient client) async {
   stdout.write('Enter userId: ');
   final userId = stdin.readLineSync();
-  stdout.write('Enter password: ');
-  final password = stdin.readLineSync();
+  final password = _readPassword('Enter password: ');
 
   if (userId == null ||
       userId.isEmpty ||
@@ -103,10 +119,8 @@ Future<void> _login(AuthClient client) async {
 }
 
 Future<void> _changePassword(AuthClient client) async {
-  stdout.write('Enter old password: ');
-  final oldPassword = stdin.readLineSync();
-  stdout.write('Enter new password: ');
-  final password = stdin.readLineSync();
+  final oldPassword = _readPassword('Enter old password: ');
+  final password = _readPassword('Enter new password: ');
 
   if (password == null ||
       password.isEmpty ||

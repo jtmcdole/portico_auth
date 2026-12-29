@@ -66,6 +66,8 @@ class VisualTokenStorage implements TokenStorage {
   Future<TokenSet?> loadTokens() => _inner.load();
 }
 
+// DEMO ONLY — DO NOT USE IN PRODUCTION: fast browser-friendly HMAC-SHA1 hasher
+// used solely so the interactive simulator runs smoothly without native Argon2id.
 class InsecureHash implements HashAdapter {
   final _uuid = const Uuid();
 
@@ -122,7 +124,8 @@ class SimulatedEnvironment extends ChangeNotifier {
   void _init() {
     _logs.clear();
 
-    // Load initial YAML from localStorage if available
+    // DEMO ONLY — DO NOT USE IN PRODUCTION: storing simulator YAML state in
+    // browser window.localStorage is convenient for demos, not secure storage.
     _tokensYaml =
         web.window.localStorage.getItem('portico_auth_simulator_tokens') ?? '';
     _credentialsYaml =
@@ -178,9 +181,12 @@ class SimulatedEnvironment extends ChangeNotifier {
 
     clientStorage = VisualTokenStorage(onUpdate: notifyListeners);
 
+    // DEMO ONLY — DO NOT USE IN PRODUCTION: hardcoded 256-bit HS256 signing
+    // key and distinct 128-bit A128KW encrypting key for deterministic browser
+    // simulation. Production deployments must load secret keys securely.
     final signingKey = JsonWebKey.fromJson({
       'kty': 'oct',
-      'k': 'GawgguFyGrWKav7AX4VKUg', // cspell:disable-line
+      'k': 'cG9ydGljby1hdXRoLXNpbXVsYXRvci1kZW1vLWtleTE', // cspell:disable-line
       'alg': 'HS256',
     })!;
     final encryptingKey = JsonWebKey.fromJson({
@@ -253,7 +259,9 @@ class SimulatedEnvironment extends ChangeNotifier {
     } else if (normalized.endsWith('login')) {
       response = await serverShelf.login(shelfRequest);
     } else if (normalized.endsWith('updatePassword')) {
-      response = await serverShelf.updatePassword(shelfRequest);
+      response = await serverShelf.middleware(serverShelf.updatePassword)(
+        shelfRequest,
+      );
     } else if (normalized.endsWith('refresh')) {
       response = await serverShelf.refresh(shelfRequest);
     } else if (normalized.endsWith('logout')) {
@@ -345,6 +353,8 @@ class SimulatedEnvironment extends ChangeNotifier {
     notifyListeners();
   }
 
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: persisting raw tokens in
+  // window.localStorage exposes them to any script on the origin.
   void saveClientTokens() {
     clientStorage.loadTokens().then((tokens) {
       if (tokens != null) {
