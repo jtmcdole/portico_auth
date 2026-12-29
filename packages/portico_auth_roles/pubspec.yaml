@@ -1,6 +1,6 @@
 name: portico_auth_roles
 description: Role-Based Access Control (RBAC) metadata and assignment system.
-version: 1.0.0
+version: 2.0.0
 repository: https://github.com/jtmcdole/portico_auth/tree/main/packages/portico_auth_roles
 issue_tracker: https://github.com/jtmcdole/portico_auth/issues
 
