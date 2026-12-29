@@ -1,6 +1,6 @@
 name: portico_auth_credentials
 description: Secure password hashing (Argon2id) and user identity management for Portico Auth.
-version: 1.0.0
+version: 2.0.0
 repository: https://github.com/jtmcdole/portico_auth/tree/main/packages/portico_auth_credentials
 issue_tracker: https://github.com/jtmcdole/portico_auth/issues
 

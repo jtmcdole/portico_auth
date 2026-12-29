@@ -1,7 +1,7 @@
 name: portico_auth_tokens
 resolution: workspace
 description: JWT/JWE access, refresh, and temporary token management and validation for Portico Auth.
-version: 1.1.1
+version: 2.0.0
 repository: https://github.com/jtmcdole/portico_auth/tree/main/packages/portico_auth_tokens
 issue_tracker: https://github.com/jtmcdole/portico_auth/issues
 
