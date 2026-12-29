@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../main.dart';
 import '../simulated_environment.dart';
 
@@ -28,9 +29,8 @@ class _AppPaneState extends State<AppPane> {
     final env = SimulationProvider.of(context);
 
     return Container(
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.3),
       child: LayoutBuilder(
         builder: (context, constraints) {
           return SingleChildScrollView(
