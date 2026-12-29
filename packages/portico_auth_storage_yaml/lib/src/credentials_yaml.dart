@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:collection';
 
-import 'package:portico_auth_credentials/portico_auth_credentials.dart';
 import 'package:json_annotation/json_annotation.dart';
+import 'package:portico_auth_credentials/portico_auth_credentials.dart';
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
@@ -12,7 +13,7 @@ part 'credentials_yaml.g.dart';
 /// An adapter for [AuthCredentialsStorageAdapter] using a YAML backend.
 class AuthCredentialsYaml implements AuthCredentialsStorageAdapter {
   /// Callback when the YAML content is updated.
-  void Function(String yaml) onYamlUpdate = (_) {};
+  FutureOr<void> Function(String yaml) onYamlUpdate = (_) {};
 
   final _credentials = <String, UserCredential>{};
 
@@ -35,10 +36,12 @@ class AuthCredentialsYaml implements AuthCredentialsStorageAdapter {
       if (contents is YamlMap) {
         if (contents['kind'] == 'user_credentials') {
           final credentialsDoc = CredentialsDoc.fromJson(contents.asMap);
-          _credentials.clear();
-          for (final cred in credentialsDoc.credentials) {
-            _credentials[cred.userId] = cred;
-          }
+          final nextCredentials = <String, UserCredential>{
+            for (final cred in credentialsDoc.credentials) cred.userId: cred,
+          };
+          _credentials
+            ..clear()
+            ..addAll(nextCredentials);
           break;
         }
       }
@@ -64,7 +67,7 @@ class AuthCredentialsYaml implements AuthCredentialsStorageAdapter {
       hash: hash,
       creationTime: creationTime,
     );
-    _save();
+    await _save();
   }
 
   /// Updates the password for a user in YAML storage.
@@ -86,7 +89,7 @@ class AuthCredentialsYaml implements AuthCredentialsStorageAdapter {
       hash: hash,
       creationTime: existing.creationTime,
     );
-    _save();
+    await _save();
   }
 
   /// Retrieves the password hash and salt for a user from YAML storage.
@@ -106,15 +109,15 @@ class AuthCredentialsYaml implements AuthCredentialsStorageAdapter {
       throw UserDoesNotExistException(userId);
     }
     _credentials.remove(userId);
-    _save();
+    await _save();
   }
 
-  void _save() {
+  Future<void> _save() async {
     final credentials = [for (final cred in _credentials.values) cred.toJson()];
 
     final yaml = YamlEditor('')
       ..update([], {'kind': 'user_credentials', 'credentials': credentials});
-    onYamlUpdate('$yaml');
+    await onYamlUpdate('$yaml');
   }
 }
 

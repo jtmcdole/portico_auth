@@ -13,6 +13,7 @@ dependencies:
   crypto: ^3.0.7
   equatable: ^3.0.0
   json_annotation: ^4.9.0
+  logging: ^1.3.0
   meta: ^1.16.0
   path: ^1.9.1
   portico_auth_credentials: ^1.0.0

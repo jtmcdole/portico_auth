@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:json_annotation/json_annotation.dart';
@@ -13,7 +14,7 @@ part 'tokens_yaml.g.dart';
 /// An adapter for [AuthTokensStorageAdapter] using a YAML backend.
 class AuthTokensYaml implements AuthTokensStorageAdapter {
   /// Callback when the YAML content is updated.
-  void Function(String yaml) onYamlUpdate = (_) {};
+  FutureOr<void> Function(String yaml) onYamlUpdate = (_) {};
 
   final _memory = <(String, String), Credential>{};
 
@@ -44,9 +45,13 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       if (contents is YamlMap) {
         if (contents['kind'] == 'credentials') {
           final tokensDoc = TokensDoc.fromJson(contents.asMap);
-          for (final cred in tokensDoc.credentials) {
-            _memory[(cred.serial, cred.userId)] = cred;
-          }
+          final nextMemory = <(String, String), Credential>{
+            for (final cred in tokensDoc.credentials)
+              (cred.serial, cred.userId): cred,
+          };
+          _memory
+            ..clear()
+            ..addAll(nextMemory);
           break;
         }
       }
@@ -62,7 +67,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
   }) async {
     final found = _memory.remove((serial, userId));
     if (found == null) return;
-    _save();
+    await _save();
   }
 
   @override
@@ -77,7 +82,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       }
       return false;
     });
-    if (serials.isNotEmpty) _save();
+    if (serials.isNotEmpty) await _save();
     return serials;
   }
 
@@ -99,7 +104,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       lastTime: lastUpdate.toUtc(),
       counter: counter.toInt(),
     );
-    _save();
+    await _save();
   }
 
   /// Get the refresh counters for the [serial] and [userId], of which there
@@ -133,7 +138,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       lastTime: lastUpdate.toUtc(),
       counter: counter.toInt(),
     );
-    _save();
+    await _save();
   }
 
   @override
@@ -158,7 +163,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       lastTime: lastUpdate.toUtc(),
       counter: newCounter.toInt(),
     );
-    _save();
+    await _save();
     return RefreshRotationResult.rotated;
   }
 
@@ -173,11 +178,11 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
       }
       return false;
     });
-    if (removed > 0) _save();
+    if (removed > 0) await _save();
     return removed;
   }
 
-  void _save() {
+  Future<void> _save() async {
     final credentials = [for (final cred in _memory.values) cred.toJson()];
 
     final yaml = YamlEditor('')
@@ -186,7 +191,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
         'credentials': credentials,
       });
 
-    onYamlUpdate('$yaml');
+    await onYamlUpdate('$yaml');
   }
 }
 
