@@ -1,16 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+
+import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
-import 'package:clock/clock.dart';
 import 'package:portico_auth_tokens/portico_auth_tokens.dart';
 
 import 'exceptions.dart';
-import 'models.dart';
-import 'token_storage.dart';
 import 'in_memory_token_storage.dart';
+import 'models.dart';
 import 'network.dart';
+import 'token_storage.dart';
 
 void _emptyCallback(AuthState _) {}
 
@@ -21,15 +22,23 @@ class AuthClient {
   final Clock _clock;
   final Random _random;
 
+  int _sessionEpoch = 0;
+  bool _closed = false;
+  bool _initCompleted = false;
+
   var _refreshCompleter = Completer<void>.sync()..complete();
   TokenSet? _cachedTokens;
   DateTime? _refreshDeadline;
-  late final Future<void> _initFuture;
+  late final Future<TokenSet?> _initFuture;
 
   /// Creates a new [AuthClient].
   ///
   /// [storage] is the storage adapter for persisting tokens. Defaults to [InMemoryTokenStorage].
   /// [client] is the [http.Client] to use for network requests.
+  ///
+  /// All endpoint URIs must use `https` unless [allowInsecureHttp] is
+  /// explicitly set to `true` (for local development only).
+  /// [requestTimeout] bounds each outgoing auth HTTP request.
   AuthClient({
     required Uri loginUrl,
     required Uri registerUrl,
@@ -38,6 +47,8 @@ class AuthClient {
     required Uri updatePasswordUrl,
     TokenStorage? storage,
     http.Client? client,
+    bool allowInsecureHttp = false,
+    Duration requestTimeout = const Duration(seconds: 15),
     this.onAuthStateChanged = _emptyCallback,
     @visibleForTesting AuthNetworkClient? networkClient,
     @visibleForTesting Clock clock = const Clock(),
@@ -53,9 +64,43 @@ class AuthClient {
              logoutUrl: logoutUrl,
              updatePasswordUrl: updatePasswordUrl,
              needsClosing: client == null,
+             allowInsecureHttp: allowInsecureHttp,
+             requestTimeout: requestTimeout,
            ),
        _clock = clock,
        _random = random ?? Random() {
+    AuthNetworkClient.validateEndpointUri(
+      loginUrl,
+      'loginUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    AuthNetworkClient.validateEndpointUri(
+      registerUrl,
+      'registerUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    AuthNetworkClient.validateEndpointUri(
+      refreshUrl,
+      'refreshUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    AuthNetworkClient.validateEndpointUri(
+      logoutUrl,
+      'logoutUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    AuthNetworkClient.validateEndpointUri(
+      updatePasswordUrl,
+      'updatePasswordUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    if (requestTimeout <= Duration.zero) {
+      throw ArgumentError.value(
+        requestTimeout,
+        'requestTimeout',
+        'must be positive',
+      );
+    }
     _updateState(const Unauthenticated());
     _initFuture = _initialize();
   }
@@ -73,16 +118,32 @@ class AuthClient {
 
   /// Logs in with [userId] and [password].
   Future<void> login(String userId, String password) async {
+    if (_closed) {
+      throw StateError('AuthClient has been closed');
+    }
+    final epoch = ++_sessionEpoch;
+    _cachedTokens = null;
+    _refreshDeadline = null;
+    _cancelRefresh();
+
     await _initFuture;
+    if (_closed || epoch != _sessionEpoch) return;
+
     _updateState(const Authenticating());
     try {
       final tokensMap = await _network.login(userId, password);
+      if (_closed || epoch != _sessionEpoch) return;
+
       final tokens = TokenSet.fromJson(tokensMap);
-      await _saveTokens(tokens);
       final user = _userFromToken(tokens.accessToken);
+      await _saveTokens(tokens, expectedEpoch: epoch);
+      if (_closed || epoch != _sessionEpoch) return;
+
       _updateState(Authenticated(user));
     } catch (e) {
-      _updateState(const Unauthenticated());
+      if (!_closed && epoch == _sessionEpoch) {
+        _updateState(const Unauthenticated());
+      }
       rethrow;
     }
   }
@@ -98,45 +159,87 @@ class AuthClient {
   ///
   /// This requires the server to support the update password endpoint.
   Future<void> updatePassword(String oldPassword, String newPassword) async {
-    await _initFuture;
-    if (state is! Authenticated) {
+    if (_closed) {
+      throw const AuthNotAuthenticatedException();
+    }
+    if (!_initCompleted) {
+      await _initFuture;
+    }
+    if (_closed) {
       throw const AuthNotAuthenticatedException();
     }
 
+    // Bump epoch synchronously to discard any already in-flight refresh.
+    final epoch = ++_sessionEpoch;
+    _cancelRefresh();
+
+    if (state is! Authenticated || _cachedTokens == null) {
+      throw const AuthNotAuthenticatedException();
+    }
+
+    // Use the current access token directly while still unexpired to avoid
+    // triggering a background grace-window refresh that could race with
+    // server-side session revocation.
+    final now = _clock.now().toUtc();
+    if (!now.isBefore(_cachedTokens!.expirationDate.toUtc())) {
+      await _performRefresh();
+      if (_closed || epoch != _sessionEpoch || _cachedTokens == null) {
+        throw const AuthNotAuthenticatedException();
+      }
+    }
+
+    final accessToken = _cachedTokens!.accessToken;
     await _network.updatePassword(
       oldPassword,
       newPassword,
-      headers: await httpHeaders(),
+      headers: {'Authorization': 'Bearer $accessToken'},
     );
 
-    // Force local logout without server notification, as tokens are already invalidated
+    if (epoch != _sessionEpoch) return;
+
+    // Force local logout without server notification, as tokens are already invalidated.
+    _sessionEpoch++;
     _cachedTokens = null;
     _refreshDeadline = null;
-    await _storage.clear();
     _cancelRefresh();
-    _updateState(const Unauthenticated());
+    await _storage.clear();
+    if (!_closed) {
+      _updateState(const Unauthenticated());
+    }
   }
 
   /// Logs out the current user.
   Future<void> logout() async {
-    final tokensToInvalidate = _cachedTokens;
+    final awaitingInit = !_initCompleted;
+    final epoch = ++_sessionEpoch;
+    var tokensToInvalidate = _cachedTokens;
     _cachedTokens = null;
     _refreshDeadline = null;
-    await _storage.clear();
 
-    _cancelRefresh();
-    await _initFuture;
+    if (awaitingInit) {
+      final initTokens = await _initFuture;
+      tokensToInvalidate ??= initTokens;
+    }
 
-    // Attempt to invalidate on server best-effort
+    if (epoch == _sessionEpoch) {
+      await _storage.clear();
+    }
+
+    if (!_closed && epoch == _sessionEpoch) {
+      _updateState(const Unauthenticated());
+    }
+    if (epoch == _sessionEpoch) {
+      _cancelRefresh();
+    }
+
+    // Attempt to invalidate on server best-effort.
     if (tokensToInvalidate != null) {
       try {
         await _network.logout(tokensToInvalidate.refreshToken);
       } catch (_) {
-        // Ignore network errors on logout
+        // Ignore network errors on logout.
       }
     }
-
-    _updateState(const Unauthenticated());
   }
 
   /// Returns the authorization headers for making authenticated requests.
@@ -145,7 +248,7 @@ class AuthClient {
   Future<Map<String, String>> httpHeaders() async {
     await _initFuture;
 
-    if (_state is! Authenticated) {
+    if (_closed || _state is! Authenticated) {
       throw const AuthNotAuthenticatedException();
     }
 
@@ -157,16 +260,20 @@ class AuthClient {
       throw const AuthNotAuthenticatedException();
     }
 
-    final now = _clock.now();
+    final now = _clock.now().toUtc();
 
     // Critical Point: Less than 5 minutes remaining.
     // Must wait for refresh to ensure validity.
-    final criticalPoint = tokens.expirationDate.subtract(
+    final criticalPoint = tokens.expirationDate.toUtc().subtract(
       const Duration(minutes: 5),
     );
     if (now.isAfter(criticalPoint)) {
       await _performRefresh();
-      return {'Authorization': 'Bearer ${_cachedTokens!.accessToken}'};
+      final refreshed = _cachedTokens;
+      if (_closed || refreshed == null) {
+        throw const AuthNotAuthenticatedException();
+      }
+      return {'Authorization': 'Bearer ${refreshed.accessToken}'};
     }
 
     // Grace Period: Past the randomized deadline, but safe enough (more than 5 mins left).
@@ -180,12 +287,29 @@ class AuthClient {
 
   /// Disposes resources.
   void close() {
+    _closed = true;
+    _sessionEpoch++;
+    _cachedTokens = null;
+    _refreshDeadline = null;
     _cancelRefresh();
     _network.close();
   }
 
-  Future<void> _initialize() async {
-    final tokens = await _storage.load();
+  Future<TokenSet?> _initialize() async {
+    final epoch = _sessionEpoch;
+    final TokenSet? tokens;
+    try {
+      tokens = await _storage.load();
+    } catch (_) {
+      _initCompleted = true;
+      return null;
+    }
+    _initCompleted = true;
+
+    if (_closed || epoch != _sessionEpoch) {
+      return tokens;
+    }
+
     if (tokens != null) {
       // Restore state
       try {
@@ -195,34 +319,51 @@ class AuthClient {
         _updateState(Authenticated(user));
 
         // Check if we need a refresh immediately
-        if (_clock.now().isAfter(_refreshDeadline!)) {
+        if (_clock.now().toUtc().isAfter(_refreshDeadline!)) {
           _performRefresh().ignore();
         }
       } catch (_) {
+        if (_closed || epoch != _sessionEpoch) return tokens;
         await _storage.clear();
+        if (_closed || epoch != _sessionEpoch) return tokens;
         _cachedTokens = null;
+        _refreshDeadline = null;
         _updateState(const Unauthenticated());
       }
     }
+    return tokens;
   }
 
   void _updateState(AuthState newState) {
+    if (_closed) return;
     if (_state != newState) {
       _state = newState;
       onAuthStateChanged(newState);
     }
   }
 
-  Future<void> _saveTokens(TokenSet tokens) async {
+  Future<void> _saveTokens(
+    TokenSet tokens, {
+    required int expectedEpoch,
+  }) async {
+    if (_closed || expectedEpoch != _sessionEpoch) return;
+    await _storage.save(tokens);
+    if (_closed || expectedEpoch != _sessionEpoch) {
+      if (_cachedTokens == null) {
+        try {
+          await _storage.clear();
+        } catch (_) {}
+      }
+      return;
+    }
     _cachedTokens = tokens;
     _calculateDeadline(tokens);
-    await _storage.save(tokens);
   }
 
   void _calculateDeadline(TokenSet tokens) {
     // Random jitter between 5 and 12 minutes before expiration
     final jitterMs = _random.nextInt(7 * 60 * 1000) + 5 * 60 * 1000;
-    _refreshDeadline = tokens.expirationDate.subtract(
+    _refreshDeadline = tokens.expirationDate.toUtc().subtract(
       Duration(milliseconds: jitterMs),
     );
   }
@@ -236,6 +377,9 @@ class AuthClient {
   /// The single entry point for refreshing tokens.
   /// Coalesces multiple requests into one network call.
   Future<void> _performRefresh() {
+    if (_closed) {
+      return Future.error(const AuthNotAuthenticatedException());
+    }
     // If a refresh is already in progress, wait for it.
     if (!_refreshCompleter.isCompleted) {
       return _refreshCompleter.future;
@@ -246,19 +390,38 @@ class AuthClient {
       return Future.error(const AuthNotAuthenticatedException());
     }
 
+    final epoch = _sessionEpoch;
     final completer = _refreshCompleter = Completer<void>();
 
     // Start background refresh logic
     () async {
       try {
         final newTokensMap = await _network.refresh(tokens.refreshToken);
+        if (_closed || epoch != _sessionEpoch) {
+          if (!completer.isCompleted) {
+            completer.completeError(const AuthNotAuthenticatedException());
+          }
+          return;
+        }
         final newTokens = TokenSet.fromJson(newTokensMap);
-        await _saveTokens(newTokens);
         final user = _userFromToken(newTokens.accessToken);
+        await _saveTokens(newTokens, expectedEpoch: epoch);
+        if (_closed || epoch != _sessionEpoch) {
+          if (!completer.isCompleted) {
+            completer.completeError(const AuthNotAuthenticatedException());
+          }
+          return;
+        }
         _updateState(Authenticated(user));
         if (!completer.isCompleted) completer.complete();
       } catch (e) {
-        // If refresh failed with invalid credentials or we are past absolute expiration, logout.
+        if (_closed || epoch != _sessionEpoch) {
+          if (!completer.isCompleted) {
+            completer.completeError(const AuthNotAuthenticatedException());
+          }
+          return;
+        }
+        // If refresh failed with invalid credentials, logout.
         if (e is AuthInvalidCredentialsException) {
           await logout();
           if (!completer.isCompleted) {

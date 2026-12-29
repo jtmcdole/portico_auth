@@ -7,17 +7,21 @@ import 'package:test/test.dart';
 
 class MockHttpClient extends Mock implements http.Client {}
 
-class FakeUri extends Fake implements Uri {}
+class FakeBaseRequest extends Fake implements http.BaseRequest {}
+
+http.StreamedResponse _streamed(String body, int statusCode) {
+  return http.StreamedResponse(Stream.value(utf8.encode(body)), statusCode);
+}
 
 void main() {
   setUpAll(() {
-    registerFallbackValue(FakeUri());
+    registerFallbackValue(FakeBaseRequest());
   });
 
   group('AuthNetworkClient', () {
     late MockHttpClient httpClient;
     late AuthNetworkClient networkClient;
-    final baseUrl = Uri.parse('http://localhost:8080');
+    final baseUrl = Uri.parse('https://localhost:8080');
 
     setUp(() {
       httpClient = MockHttpClient();
@@ -32,41 +36,33 @@ void main() {
     });
 
     test('login returns token map on success', () async {
-      when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer(
-        (_) async => http.Response(
+      http.Request? sent;
+      when(() => httpClient.send(any())).thenAnswer((inv) async {
+        sent = inv.positionalArguments.first as http.Request;
+        return _streamed(
           jsonEncode({'access_token': 'at', 'refresh_token': 'rt'}),
           200,
-        ),
-      );
+        );
+      });
 
       final result = await networkClient.login('test@test.com', 'pass');
 
       expect(result['access_token'], equals('at'));
       expect(result['refresh_token'], equals('rt'));
-
-      verify(
-        () => httpClient.post(
-          baseUrl.replace(path: '/login'),
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode({'user_id': 'test@test.com', 'password': 'pass'}),
-        ),
-      ).called(1);
+      expect(sent?.method, equals('POST'));
+      expect(sent?.url, equals(baseUrl.replace(path: '/login')));
+      expect(sent?.followRedirects, isFalse);
+      expect(sent?.headers['content-type'], equals('application/json'));
+      expect(
+        sent?.body,
+        equals(jsonEncode({'user_id': 'test@test.com', 'password': 'pass'})),
+      );
     });
 
     test('login throws AuthInvalidCredentialsException on 401', () async {
       when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer((_) async => http.Response('Unauthorized', 401));
+        () => httpClient.send(any()),
+      ).thenAnswer((_) async => _streamed('Unauthorized', 401));
 
       expect(
         () => networkClient.login('test@test.com', 'pass'),
@@ -76,12 +72,8 @@ void main() {
 
     test('register throws AuthUserAlreadyExistsException on 409', () async {
       when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer((_) async => http.Response('Conflict', 409));
+        () => httpClient.send(any()),
+      ).thenAnswer((_) async => _streamed('Conflict', 409));
 
       expect(
         () => networkClient.register('test@test.com', 'pass'),
@@ -90,14 +82,8 @@ void main() {
     });
 
     test('refresh returns new tokens', () async {
-      when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer(
-        (_) async => http.Response(jsonEncode({'access_token': 'new_at'}), 200),
+      when(() => httpClient.send(any())).thenAnswer(
+        (_) async => _streamed(jsonEncode({'access_token': 'new_at'}), 200),
       );
 
       final result = await networkClient.refresh('old_rt');
@@ -106,12 +92,8 @@ void main() {
 
     test('generic 500 error throws AuthServerException', () async {
       when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer((_) async => http.Response('Internal Server Error', 500));
+        () => httpClient.send(any()),
+      ).thenAnswer((_) async => _streamed('Internal Server Error', 500));
 
       expect(
         () => networkClient.refresh('rt'),
@@ -125,32 +107,25 @@ void main() {
       );
     });
 
-    test('logout attempts to release tokens', () {
-      when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer((_) async => throw "best effort");
-      expect(networkClient.logout('1234'), completes);
-      verify(
-        () => httpClient.post(
-          baseUrl.replace(path: '/logout'),
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode({'refresh_token': '1234'}),
-        ),
-      ).called(1);
+    test('logout attempts to release tokens', () async {
+      http.Request? sent;
+      when(() => httpClient.send(any())).thenAnswer((inv) async {
+        sent = inv.positionalArguments.first as http.Request;
+        throw 'best effort';
+      });
+      await expectLater(networkClient.logout('1234'), completes);
+      expect(sent?.url, equals(baseUrl.replace(path: '/logout')));
+      expect(sent?.followRedirects, isFalse);
+      expect(sent?.headers['content-type'], equals('application/json'));
+      expect(sent?.body, equals(jsonEncode({'refresh_token': '1234'})));
     });
 
     test('updatePassword sends correct body and headers', () async {
-      when(
-        () => httpClient.post(
-          any(),
-          headers: any(named: 'headers'),
-          body: any(named: 'body'),
-        ),
-      ).thenAnswer((_) async => http.Response('{}', 200));
+      http.Request? sent;
+      when(() => httpClient.send(any())).thenAnswer((inv) async {
+        sent = inv.positionalArguments.first as http.Request;
+        return _streamed('{}', 200);
+      });
 
       final headers = {'Authorization': 'Bearer token'};
       await networkClient.updatePassword(
@@ -159,16 +134,16 @@ void main() {
         headers: headers,
       );
 
-      verify(
-        () => httpClient.post(
-          baseUrl.resolve('/updatePassword'),
-          headers: {...headers, 'content-type': 'application/json'},
-          body: jsonEncode({
-            'old_password': 'old-pass',
-            'new_password': 'new-pass',
-          }),
+      expect(sent?.url, equals(baseUrl.resolve('/updatePassword')));
+      expect(sent?.followRedirects, isFalse);
+      expect(sent?.headers['Authorization'], equals('Bearer token'));
+      expect(sent?.headers['content-type'], equals('application/json'));
+      expect(
+        sent?.body,
+        equals(
+          jsonEncode({'old_password': 'old-pass', 'new_password': 'new-pass'}),
         ),
-      ).called(1);
+      );
     });
 
     test('closes internally allocated client', () {

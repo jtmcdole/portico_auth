@@ -2,6 +2,8 @@ import 'package:portico_auth_client/portico_auth_client.dart';
 import 'dart:io';
 
 void main() async {
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: allowInsecureHttp is enabled solely
+  // for local loopback development. Production deployments must use HTTPS.
   final baseUrl = Uri.parse('http://localhost:8080/');
   final client = AuthClient(
     loginUrl: baseUrl.resolve('login'),
@@ -9,6 +11,7 @@ void main() async {
     refreshUrl: baseUrl.resolve('refresh'),
     logoutUrl: baseUrl.resolve('logout'),
     updatePasswordUrl: baseUrl.resolve('updatePassword'),
+    allowInsecureHttp: true,
   );
 
   // Use a unique userId to avoid conflicts if the server isn't restarted

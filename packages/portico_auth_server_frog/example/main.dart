@@ -12,6 +12,9 @@ void main() async {
   print('This example demonstrates the configuration of AuthFrog.');
 
   // 1. Setup Dependencies
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: ephemeral keys regenerated on
+  // startup invalidate all active tokens on restart. Load persistent keys from
+  // a secrets manager or restricted-permission key file in production.
   final signingKey = JsonWebKey.generate(JsonWebAlgorithm.es256.name);
   final encryptingKey = JsonWebKey.generate(JsonWebAlgorithm.a128kw.name);
 
@@ -38,8 +41,16 @@ void main() async {
 
   print('AuthFrog initialized for: ${authFrog.runtimeType}');
   print('Usage:');
-  print('Use handlers in your routes:');
+  print('Use middleware and handlers in your routes:');
   print('''
+  // routes/protected/_middleware.dart
+  Handler middleware(Handler handler) {
+    return handler
+        .use(authFrog.requiredRole('admin'))
+        .use(authFrog.middleware());
+  }
+
+  // routes/login.dart
   Future<Response> onRequest(RequestContext context) {
     return authFrog.login(context);
   }

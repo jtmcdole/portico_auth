@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import 'exceptions.dart';
 
 /// A network client specifically for interacting with the authentication server.
@@ -12,6 +15,9 @@ class AuthNetworkClient {
   final Uri updatePasswordUrl;
   final bool needsClosing;
 
+  /// Timeout applied to each outgoing authentication HTTP request.
+  final Duration requestTimeout;
+
   AuthNetworkClient(
     this._client, {
     required this.loginUrl,
@@ -20,7 +26,62 @@ class AuthNetworkClient {
     required this.logoutUrl,
     required this.updatePasswordUrl,
     this.needsClosing = false,
-  });
+    bool allowInsecureHttp = false,
+    this.requestTimeout = const Duration(seconds: 15),
+  }) {
+    validateEndpointUri(
+      loginUrl,
+      'loginUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    validateEndpointUri(
+      registerUrl,
+      'registerUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    validateEndpointUri(
+      refreshUrl,
+      'refreshUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    validateEndpointUri(
+      logoutUrl,
+      'logoutUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    validateEndpointUri(
+      updatePasswordUrl,
+      'updatePasswordUrl',
+      allowInsecureHttp: allowInsecureHttp,
+    );
+    if (requestTimeout <= Duration.zero) {
+      throw ArgumentError.value(
+        requestTimeout,
+        'requestTimeout',
+        'must be positive',
+      );
+    }
+  }
+
+  /// Validates that [uri] uses `https` (or `http` when [allowInsecureHttp] is
+  /// explicitly `true`).
+  static void validateEndpointUri(
+    Uri uri,
+    String name, {
+    required bool allowInsecureHttp,
+  }) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https') return;
+    if (allowInsecureHttp && scheme == 'http') return;
+    throw ArgumentError.value(
+      uri,
+      name,
+      allowInsecureHttp
+          ? 'Endpoint URI must use https or http scheme'
+          : 'Endpoint URI must use https scheme '
+                '(pass allowInsecureHttp: true for local development)',
+    );
+  }
 
   void close() {
     if (needsClosing) _client.close();
@@ -67,15 +128,38 @@ class AuthNetworkClient {
     Map<String, dynamic> body, {
     Map<String, String>? headers,
   }) async {
-    final response = await _client.post(
-      url,
-      headers: {...?headers, 'content-type': 'application/json'},
-      body: jsonEncode(body),
-    );
+    final request = http.Request('POST', url)
+      ..followRedirects = false
+      ..headers.addAll({...?headers, 'content-type': 'application/json'})
+      ..bodyBytes = utf8.encode(jsonEncode(body));
+
+    final http.Response response;
+    try {
+      response = await (() async {
+        final streamed = await _client.send(request);
+        return http.Response.fromStream(streamed);
+      })().timeout(requestTimeout);
+    } on TimeoutException {
+      throw const AuthNetworkException('Authentication request timed out.');
+    }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = _tryDecode(response.body);
+      if (decoded == null) {
+        throw AuthServerException(
+          'Invalid JSON response from server',
+          statusCode: response.statusCode,
+        );
+      }
+      return decoded;
+    }
+
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      throw AuthServerException(
+        'Unexpected redirect response (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
     }
 
     _handleError(response);
@@ -83,7 +167,13 @@ class AuthNetworkClient {
 
   Never _handleError(http.Response response) {
     final body = _tryDecode(response.body);
-    final message = body?['error'] ?? body?['message'] ?? response.reasonPhrase;
+    final rawMessage = body?['error'] ?? body?['message'];
+    final reason = response.reasonPhrase;
+    final message = rawMessage is String && rawMessage.isNotEmpty
+        ? rawMessage
+        : (reason != null && reason.isNotEmpty
+              ? reason
+              : 'HTTP ${response.statusCode}');
 
     switch (response.statusCode) {
       case 401:
@@ -102,7 +192,8 @@ class AuthNetworkClient {
 
   Map<String, dynamic>? _tryDecode(String body) {
     try {
-      return jsonDecode(body) as Map<String, dynamic>;
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> ? decoded : null;
     } catch (_) {
       return null;
     }

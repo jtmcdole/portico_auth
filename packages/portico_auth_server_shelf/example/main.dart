@@ -11,7 +11,9 @@ void main() async {
   // 1. Setup Dependencies (In-Memory for this example)
 
   // -- Keys --
-  // NOTE: IN PRODUCTION, LOAD THESE SECURELY!
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: ephemeral keys regenerated on
+  // startup invalidate all active tokens on restart. Load persistent keys from
+  // a secrets manager or restricted-permission key file in production.
   final signingKey = JsonWebKey.generate(JsonWebAlgorithm.es256.name);
   final encryptingKey = JsonWebKey.generate(JsonWebAlgorithm.a128kw.name);
 
@@ -41,6 +43,7 @@ void main() async {
   );
 
   // 3. Bootstrap Data
+  // DEMO ONLY — DO NOT USE IN PRODUCTION: remove hardcoded demo credentials.
   print('Bootstrapping data...');
   const userId = 'admin@example.com';
   const password = 'password123';
@@ -66,7 +69,7 @@ void main() async {
   open.post('/register', authServer.register);
   open.post('/login', authServer.login);
   open.post('/logout', authServer.logout);
-  auth.post('/refresh', authServer.refresh);
+  open.post('/refresh', authServer.refresh);
 
   // Protected Admin Endpoint
   auth.get('/admin/<system>', (Request request, String system) {
@@ -80,16 +83,19 @@ void main() async {
   });
 
   // 5. Setup Middleware Pipeline
-  final handler = Pipeline()
-      .addMiddleware(logRequests())
-      .addMiddleware(authServer.exceptionRequestHandler) // Handles 401/403
+  final authHandler = Pipeline()
       .addMiddleware(authServer.middleware) // Validates JWT
       .addHandler(auth.call);
 
-  final cascade = Cascade().add(open.call).add(handler);
+  final cascade = Cascade().add(open.call).add(authHandler);
+
+  final handler = Pipeline()
+      .addMiddleware(logRequests())
+      .addMiddleware(authServer.exceptionRequestHandler) // Handles 401/403
+      .addHandler(cascade.handler);
 
   // 6. Start Server
-  final server = await shelf_io.serve(cascade.handler, 'localhost', 8080);
+  final server = await shelf_io.serve(handler, 'localhost', 8080);
   print('Server listening on http://${server.address.host}:${server.port}');
   print(
     'Try logging in via POST /login and then accessing /admin/system with the token.',
