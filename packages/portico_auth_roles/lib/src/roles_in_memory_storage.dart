@@ -1,6 +1,7 @@
 import 'role.dart';
 import 'role_assignment.dart';
 import 'role_exceptions.dart';
+import 'role_validation.dart';
 import 'roles_storage_adapter.dart';
 
 /// In-memory implementation of [AuthRolesStorageAdapter].
@@ -25,6 +26,7 @@ final class AuthRolesInMemoryStorage implements AuthRolesStorageAdapter {
   /// Throws [RoleAlreadyExistsException] if a role with the same name exists.
   @override
   Future<void> createRole(Role role) async {
+    validateRoleIdentifier(role.name, 'role.name');
     if (_roles.containsKey(role.name)) {
       throw RoleAlreadyExistsException(role.name);
     }
@@ -36,6 +38,7 @@ final class AuthRolesInMemoryStorage implements AuthRolesStorageAdapter {
   /// Throws [RoleDoesNotExistException] if the role is not found.
   @override
   Future<void> updateRole(Role role) async {
+    validateRoleIdentifier(role.name, 'role.name');
     if (!_roles.containsKey(role.name)) {
       throw RoleDoesNotExistException(role.name);
     }
@@ -63,7 +66,20 @@ final class AuthRolesInMemoryStorage implements AuthRolesStorageAdapter {
     required String userId,
     required String roleName,
     String? scope,
+    bool allowInactive = false,
   }) async {
+    validateRoleIdentifier(userId, 'userId');
+    validateRoleIdentifier(roleName, 'roleName');
+    validateRoleScope(scope);
+
+    final role = _roles[roleName];
+    if (role == null) {
+      throw RoleDoesNotExistException(roleName);
+    }
+    if (!role.isActive && !allowInactive) {
+      throw RoleInactiveException(roleName);
+    }
+
     _assignments.add(
       RoleAssignment(userId: userId, roleName: roleName, scope: scope),
     );
@@ -76,9 +92,20 @@ final class AuthRolesInMemoryStorage implements AuthRolesStorageAdapter {
     required String roleName,
     String? scope,
   }) async {
+    validateRoleIdentifier(userId, 'userId');
+    validateRoleIdentifier(roleName, 'roleName');
+    validateRoleScope(scope);
+
     _assignments.remove(
       RoleAssignment(userId: userId, roleName: roleName, scope: scope),
     );
+  }
+
+  /// Unassigns all roles from a user in memory.
+  @override
+  Future<void> unassignAllRolesForUser(String userId) async {
+    validateRoleIdentifier(userId, 'userId');
+    _assignments.removeWhere((a) => a.userId == userId);
   }
 
   /// Retrieves all active roles for a user from memory.
@@ -95,7 +122,16 @@ final class AuthRolesInMemoryStorage implements AuthRolesStorageAdapter {
 
   /// Retrieves all role assignments for a user from memory.
   @override
-  Future<List<RoleAssignment>> getUserAssignments(String userId) async {
-    return [..._assignments.where((a) => a.userId == userId)];
+  Future<List<RoleAssignment>> getUserAssignments(
+    String userId, {
+    bool includeInactive = false,
+  }) async {
+    return [
+      for (final assignment in _assignments)
+        if (assignment.userId == userId &&
+            (includeInactive ||
+                (_roles[assignment.roleName]?.isActive ?? false)))
+          assignment,
+    ];
   }
 }

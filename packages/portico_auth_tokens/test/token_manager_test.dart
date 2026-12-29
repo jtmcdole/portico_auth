@@ -346,7 +346,7 @@ void main() {
       expect(payload.jsonContent['name'], isNotEmpty);
       expect(
         memoryStorage.memory,
-        contains('${payload.jsonContent['serial']}+$kUserId'),
+        contains((payload.jsonContent['serial'] as String, kUserId)),
       );
       expect(payload.jsonContent['counter'], 2);
     });

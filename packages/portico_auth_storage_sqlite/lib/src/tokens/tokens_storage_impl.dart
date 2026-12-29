@@ -1,11 +1,13 @@
 import 'package:portico_auth_tokens/portico_auth_tokens.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../sqlite_utils.dart';
+
 const _refreshTokenMarker = '%REFRESH_TOKENS%';
 
 const _refreshTokens =
     '''
-CREATE TABLE IF NOT EXISTS $_refreshTokenMarker (
+CREATE TABLE IF NOT EXISTS "$_refreshTokenMarker" (
     serial TEXT,
     user_id TEXT,
     name TEXT,
@@ -27,12 +29,17 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
   final String tableName;
 
   /// Creates a new [AuthTokensSqlite].
-  AuthTokensSqlite(this.database, {this.tableName = 'RefreshTokens'});
+  AuthTokensSqlite(this.database, {this.tableName = 'RefreshTokens'}) {
+    validateSqliteIdentifier(tableName, 'tableName');
+  }
 
   /// Must be called to initialize the table.
   Future<void> initialize() {
-    return database.execute(
-      _refreshTokens.replaceFirst(_refreshTokenMarker, tableName),
+    return runSqliteOperation(
+      'initialize',
+      () => database.execute(
+        _refreshTokens.replaceFirst(_refreshTokenMarker, tableName),
+      ),
     );
   }
 
@@ -43,10 +50,12 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    await database.delete(
-      tableName,
-      where: 'serial = ? AND user_id = ?',
-      whereArgs: [serial, userId],
+    await runSqliteOperation(
+      'invalidateRefreshToken',
+      () => database.rawDelete(
+        'DELETE FROM "$tableName" WHERE serial = ? AND user_id = ?',
+        [serial, userId],
+      ),
     );
   }
 
@@ -54,19 +63,22 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
   Future<List<String>> invalidateAllRefreshTokens({
     required String userId,
   }) async {
-    return database.transaction((txn) async {
-      final result = await txn.query(
-        tableName,
-        columns: ['serial'],
-        where: 'user_id = ?',
-        whereArgs: [userId],
-      );
-      final serials = [for (final row in result) row['serial'] as String];
-      if (serials.isNotEmpty) {
-        await txn.delete(tableName, where: 'user_id = ?', whereArgs: [userId]);
-      }
-      return serials;
-    });
+    return runSqliteOperation(
+      'invalidateAllRefreshTokens',
+      () => database.transaction((txn) async {
+        final result = await txn.rawQuery(
+          'SELECT serial FROM "$tableName" WHERE user_id = ?',
+          [userId],
+        );
+        final serials = [for (final row in result) row['serial'] as String];
+        if (serials.isNotEmpty) {
+          await txn.rawDelete('DELETE FROM "$tableName" WHERE user_id = ?', [
+            userId,
+          ]);
+        }
+        return serials;
+      }),
+    );
   }
 
   /// Record a new refresh token for authenticating the [userId].
@@ -79,14 +91,22 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
     required num counter,
     required String name,
   }) async {
-    await database.insert(tableName, {
-      'serial': serial,
-      'user_id': userId,
-      'name': name,
-      'initial_time': initial.toUtc().toIso8601String(),
-      'last_time': lastUpdate.toUtc().toIso8601String(),
-      'counter': counter,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await runSqliteOperation(
+      'recordRefreshToken',
+      () => database.rawInsert(
+        'INSERT OR REPLACE INTO "$tableName" '
+        '(serial, user_id, name, initial_time, last_time, counter) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          serial,
+          userId,
+          name,
+          initial.toUtc().toIso8601String(),
+          lastUpdate.toUtc().toIso8601String(),
+          counter,
+        ],
+      ),
+    );
   }
 
   /// Get the refresh counters for the [serial] and [userId], of which there
@@ -96,11 +116,13 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    final query = await database.query(
-      tableName,
-      columns: ['serial', 'user_id', 'counter'],
-      where: 'serial = ? AND user_id = ?',
-      whereArgs: [serial, userId],
+    final query = await runSqliteOperation(
+      'getRefreshTokenCounter',
+      () => database.rawQuery(
+        'SELECT serial, user_id, counter FROM "$tableName" '
+        'WHERE serial = ? AND user_id = ?',
+        [serial, userId],
+      ),
     );
 
     return [for (final report in query) report['counter'] as num];
@@ -114,11 +136,13 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
     required DateTime lastUpdate,
     required num counter,
   }) async {
-    final updated = await database.update(
-      tableName,
-      {'last_time': lastUpdate.toUtc().toIso8601String(), 'counter': counter},
-      where: 'serial = ? AND user_id = ?',
-      whereArgs: [serial, userId],
+    final updated = await runSqliteOperation(
+      'updateRefreshTokenCounter',
+      () => database.rawUpdate(
+        'UPDATE "$tableName" SET last_time = ?, counter = ? '
+        'WHERE serial = ? AND user_id = ?',
+        [lastUpdate.toUtc().toIso8601String(), counter, serial, userId],
+      ),
     );
     if (updated == 0) {
       throw const RefreshTokenInvalid('missing record');
@@ -133,38 +157,42 @@ class AuthTokensSqlite implements AuthTokensStorageAdapter {
     required num newCounter,
     required DateTime lastUpdate,
   }) {
-    return database.transaction((txn) async {
-      final updated = await txn.rawUpdate(
-        'UPDATE $tableName SET last_time = ?, counter = ? '
-        'WHERE serial = ? AND user_id = ? AND counter = ?',
-        [
-          lastUpdate.toUtc().toIso8601String(),
-          newCounter,
-          serial,
-          userId,
-          expectedCounter,
-        ],
-      );
-      if (updated == 1) {
-        return RefreshRotationResult.rotated;
-      }
-      final existing = await txn.query(
-        tableName,
-        columns: ['counter'],
-        where: 'serial = ? AND user_id = ?',
-        whereArgs: [serial, userId],
-      );
-      return existing.isEmpty
-          ? RefreshRotationResult.missing
-          : RefreshRotationResult.counterMismatch;
-    });
+    return runSqliteOperation(
+      'compareAndIncrementRefreshTokenCounter',
+      () => database.transaction((txn) async {
+        final updated = await txn.rawUpdate(
+          'UPDATE "$tableName" SET last_time = ?, counter = ? '
+          'WHERE serial = ? AND user_id = ? AND counter = ?',
+          [
+            lastUpdate.toUtc().toIso8601String(),
+            newCounter,
+            serial,
+            userId,
+            expectedCounter,
+          ],
+        );
+        if (updated == 1) {
+          return RefreshRotationResult.rotated;
+        }
+        final existing = await txn.rawQuery(
+          'SELECT counter FROM "$tableName" WHERE serial = ? AND user_id = ?',
+          [serial, userId],
+        );
+        return existing.isEmpty
+            ? RefreshRotationResult.missing
+            : RefreshRotationResult.counterMismatch;
+      }),
+    );
   }
 
   @override
   Future<int> pruneExpiredRefreshTokens(DateTime cutoff) {
-    return database.rawDelete(
-      'DELETE FROM $tableName WHERE julianday(last_time) < julianday(?)',
-      [cutoff.toUtc().toIso8601String()],
+    return runSqliteOperation(
+      'pruneExpiredRefreshTokens',
+      () => database.rawDelete(
+        'DELETE FROM "$tableName" WHERE julianday(last_time) < julianday(?)',
+        [cutoff.toUtc().toIso8601String()],
+      ),
     );
   }
 }

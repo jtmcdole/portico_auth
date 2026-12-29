@@ -3,8 +3,8 @@ import 'tokens_storage_adapter.dart';
 
 /// Implements in-memory storage for token metadata.
 final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
-  /// The in-memory storage for refresh token records.
-  final memory = <String, MemoryRecord>{};
+  /// The in-memory storage for refresh token records keyed by `(serial, userId)`.
+  final memory = <(String, String), MemoryRecord>{};
 
   /// Clears all token records from memory.
   void clear() => memory.clear();
@@ -14,7 +14,7 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    memory.remove('$serial+$userId');
+    memory.remove((serial, userId));
   }
 
   @override
@@ -41,7 +41,7 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required num counter,
     required String name,
   }) async {
-    memory['$serial+$userId'] = (
+    memory[(serial, userId)] = (
       serial: serial,
       userId: userId,
       initial: initial.toUtc(),
@@ -56,7 +56,7 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    final record = memory['$serial+$userId'];
+    final record = memory[(serial, userId)];
     return [?record?.counter];
   }
 
@@ -67,12 +67,13 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required DateTime lastUpdate,
     required num counter,
   }) async {
-    final record = memory['$serial+$userId'];
+    final key = (serial, userId);
+    final record = memory[key];
     if (record == null) {
       throw const RefreshTokenInvalid('missing record');
     }
 
-    memory['$serial+$userId'] = (
+    memory[key] = (
       serial: record.serial,
       userId: record.userId,
       initial: record.initial,
@@ -90,7 +91,7 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required num newCounter,
     required DateTime lastUpdate,
   }) async {
-    final key = '$serial+$userId';
+    final key = (serial, userId);
     final record = memory[key];
     if (record == null) return RefreshRotationResult.missing;
     if (record.counter != expectedCounter) {

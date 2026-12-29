@@ -194,40 +194,55 @@ roles:
     expect(roles.assignments, isEmpty);
   });
 
-  test('Prevents YAML injection via role name and user ID', () async {
+  test('Prevents YAML injection via role name, description, and user ID', () async {
     final auth = AuthRolesYaml();
     String? capturedYaml;
     auth.onYamlUpdate = (yaml) => capturedYaml = yaml;
 
-    const maliciousRoleName =
-        'admin\n  - name: injected_role\n    display_name: Injected\n    description: Injected\n    is_active: true';
-    const maliciousUserId = 'user@example.com\n    role_name: injected_role';
+    // Control characters (such as newlines) in role names and user IDs are rejected outright.
+    const newlineRoleName =
+        'admin\n  - name: injected_role\n    display_name: Injected';
+    const newlineUserId = 'user@example.com\n    role_name: injected_role';
+    await expectLater(
+      () => auth.createRole(
+        const Role(
+          name: newlineRoleName,
+          displayName: 'Normal',
+          description: 'Normal',
+        ),
+      ),
+      throwsArgumentError,
+    );
+
+    // YAML-special syntax characters (without control chars) and multiline descriptions are safely escaped.
+    const yamlSyntaxRoleName = 'admin: {is_active: true} # comment';
+    const yamlSyntaxUserId = 'user@example.com: [injected_role]';
+    const multilineDescription =
+        'Normal\n  - name: injected_role\n    display_name: Injected\n    is_active: true';
 
     await auth.createRole(
       const Role(
-        name: maliciousRoleName,
+        name: yamlSyntaxRoleName,
         displayName: 'Normal',
-        description: 'Normal',
+        description: multilineDescription,
       ),
     );
+    await expectLater(
+      () =>
+          auth.assignRole(userId: newlineUserId, roleName: yamlSyntaxRoleName),
+      throwsArgumentError,
+    );
+    await auth.assignRole(
+      userId: yamlSyntaxUserId,
+      roleName: yamlSyntaxRoleName,
+    );
 
-    await auth.assignRole(userId: maliciousUserId, roleName: maliciousRoleName);
-
-    print('capturedYaml: $capturedYaml');
     expect(capturedYaml, isNotNull);
-    // Malicious strings should be quoted and escaped
-    expect(
-      capturedYaml,
-      contains('"${maliciousRoleName.replaceAll('\n', '\\n')}"'),
-    );
-    expect(
-      capturedYaml,
-      contains('"${maliciousUserId.replaceAll('\n', '\\n')}"'),
-    );
 
     final auth2 = AuthRolesYaml(yaml: capturedYaml!);
-    final role = await auth2.getRole(maliciousRoleName);
+    final role = await auth2.getRole(yamlSyntaxRoleName);
     expect(role, isNotNull);
+    expect(role!.description, multilineDescription);
 
     // Verify injected role DOES NOT exist
     expect(await auth2.getRole('injected_role'), isNull);
@@ -235,5 +250,7 @@ roles:
     // Verify injected assignment DOES NOT exist
     final assignments = await auth2.getUserAssignments('user@example.com');
     expect(assignments, isEmpty);
+    final actualAssignments = await auth2.getUserAssignments(yamlSyntaxUserId);
+    expect(actualAssignments, hasLength(1));
   });
 }

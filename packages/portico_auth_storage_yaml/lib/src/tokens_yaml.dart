@@ -15,10 +15,19 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
   /// Callback when the YAML content is updated.
   void Function(String yaml) onYamlUpdate = (_) {};
 
-  final _memory = <String, Credential>{};
+  final _memory = <(String, String), Credential>{};
 
-  /// Exposes the internal memory for inspection.
-  Map<String, Credential> get memory => UnmodifiableMapView(_memory);
+  /// Exposes the internal memory keyed by `(serial, userId)` for inspection.
+  Map<(String, String), Credential> get records => UnmodifiableMapView(_memory);
+
+  /// Exposes the internal memory for inspection using legacy string keys.
+  ///
+  /// Prefer [records] when inspecting entries whose `serial` or `userId` may
+  /// contain `+`.
+  Map<String, Credential> get memory => UnmodifiableMapView({
+    for (final entry in _memory.entries)
+      '${entry.key.$1}+${entry.key.$2}': entry.value,
+  });
 
   AuthTokensYaml({String? yaml}) {
     if (yaml != null) {
@@ -36,7 +45,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
         if (contents['kind'] == 'credentials') {
           final tokensDoc = TokensDoc.fromJson(contents.asMap);
           for (final cred in tokensDoc.credentials) {
-            _memory['${cred.serial}+${cred.userId}'] = cred;
+            _memory[(cred.serial, cred.userId)] = cred;
           }
           break;
         }
@@ -51,7 +60,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    final found = _memory.remove('$serial+$userId');
+    final found = _memory.remove((serial, userId));
     if (found == null) return;
     _save();
   }
@@ -82,7 +91,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required num counter,
     required String name,
   }) async {
-    _memory['$serial+$userId'] = Credential(
+    _memory[(serial, userId)] = Credential(
       serial: serial,
       userId: userId,
       name: name,
@@ -100,7 +109,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required String serial,
     required String userId,
   }) async {
-    return [?_memory['$serial+$userId']?.counter];
+    return [?_memory[(serial, userId)]?.counter];
   }
 
   /// Record the new counter for [serial] and [userId].
@@ -111,11 +120,12 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required DateTime lastUpdate,
     required num counter,
   }) async {
-    final record = _memory['$serial+$userId'];
+    final key = (serial, userId);
+    final record = _memory[key];
     if (record == null) {
       throw const RefreshTokenInvalid('missing record');
     }
-    _memory['$serial+$userId'] = Credential(
+    _memory[key] = Credential(
       serial: serial,
       userId: userId,
       name: record.name,
@@ -134,7 +144,7 @@ class AuthTokensYaml implements AuthTokensStorageAdapter {
     required num newCounter,
     required DateTime lastUpdate,
   }) async {
-    final key = '$serial+$userId';
+    final key = (serial, userId);
     final record = _memory[key];
     if (record == null) return RefreshRotationResult.missing;
     if (record.counter != expectedCounter) {

@@ -39,7 +39,7 @@ void main() {
     manager.close();
   });
 
-  group('F-01: Atomic refresh rotation CAS & error types', () {
+  group('Atomic refresh rotation CAS and missing-record error types', () {
     test(
       'concurrent newAccessToken allows only one winner and revokes lineage on replay',
       () async {
@@ -90,82 +90,66 @@ void main() {
     );
   });
 
-  group('F-02: Key separation, algorithm pinning, and closed header gate', () {
-    test('rejects identical signingKey and encryptingKey', () {
-      final sharedKey = JsonWebKey.fromJson({
-        'kty': 'oct',
-        'k': base64Url.encode(List<int>.filled(32, 7)).replaceAll('=', ''),
-        'alg': 'HS256',
-      })!;
+  group(
+    'Key separation, algorithm pinning, and closed JOSE header allowlist',
+    () {
+      test('rejects identical signingKey and encryptingKey', () {
+        final sharedKey = JsonWebKey.fromJson({
+          'kty': 'oct',
+          'k': base64Url.encode(List<int>.filled(32, 7)).replaceAll('=', ''),
+          'alg': 'HS256',
+        })!;
 
-      expect(
-        () => AuthTokensManager(
-          sharedKey,
-          sharedKey,
-          storage,
-          issuer: _kIssuer,
-          audience: _kAudience,
-        ),
-        throwsArgumentError,
-      );
-    });
-
-    test(
-      'rejects non-signing key as signingKey (prevents alg:none minting)',
-      () {
-        final encOnly = JsonWebKey.generate(JsonWebAlgorithm.a128kw.name);
         expect(
           () => AuthTokensManager(
-            encOnly,
-            JsonWebKey.generate(JsonWebAlgorithm.a256kw.name),
+            sharedKey,
+            sharedKey,
             storage,
             issuer: _kIssuer,
             audience: _kAudience,
           ),
           throwsArgumentError,
         );
-      },
-    );
+      });
 
-    test('rejects weak HS256 signing key (< 256 bits)', () {
-      final weakHs256 = JsonWebKey.fromJson({
-        'kty': 'oct',
-        'k': base64Url.encode(List<int>.filled(16, 1)).replaceAll('=', ''),
-        'alg': 'HS256',
-      })!;
-      expect(
-        () => AuthTokensManager(
-          weakHs256,
-          encryptingKey,
-          storage,
-          issuer: _kIssuer,
-          audience: _kAudience,
-        ),
-        throwsArgumentError,
+      test(
+        'rejects non-signing key as signingKey (prevents alg:none minting)',
+        () {
+          final encOnly = JsonWebKey.generate(JsonWebAlgorithm.a128kw.name);
+          expect(
+            () => AuthTokensManager(
+              encOnly,
+              JsonWebKey.generate(JsonWebAlgorithm.a256kw.name),
+              storage,
+              issuer: _kIssuer,
+              audience: _kAudience,
+            ),
+            throwsArgumentError,
+          );
+        },
       );
-    });
 
-    test(
-      'rejects disallowed JWE algorithms and explicit alg:none in constructor',
-      () {
+      test('rejects weak HS256 signing key (< 256 bits)', () {
+        final weakHs256 = JsonWebKey.fromJson({
+          'kty': 'oct',
+          'k': base64Url.encode(List<int>.filled(16, 1)).replaceAll('=', ''),
+          'alg': 'HS256',
+        })!;
         expect(
           () => AuthTokensManager(
-            signingKey,
+            weakHs256,
             encryptingKey,
             storage,
             issuer: _kIssuer,
             audience: _kAudience,
-            signingAlgorithm: 'none',
           ),
           throwsArgumentError,
         );
+      });
 
-        for (final alg in [
-          'A128GCMKW',
-          'PBES2-HS256+A128KW',
-          'RSA1_5',
-          'ECDH-ES',
-        ]) {
+      test(
+        'rejects disallowed JWE algorithms and explicit alg:none in constructor',
+        () {
           expect(
             () => AuthTokensManager(
               signingKey,
@@ -173,247 +157,271 @@ void main() {
               storage,
               issuer: _kIssuer,
               audience: _kAudience,
-              encryptingAlgorithm: alg,
+              signingAlgorithm: 'none',
             ),
             throwsArgumentError,
-            reason: 'Should reject encryptingAlgorithm $alg',
           );
-        }
 
-        final disallowedKeyAlgs = ['RSA1_5', 'ECDH-ES'];
-        for (final alg in disallowedKeyAlgs) {
-          final badKey = JsonWebKey.generate(alg);
-          expect(
-            () => AuthTokensManager(
-              signingKey,
-              badKey,
-              storage,
-              issuer: _kIssuer,
-              audience: _kAudience,
-            ),
-            throwsArgumentError,
-            reason: 'Should reject JWE alg $alg',
+          for (final alg in [
+            'A128GCMKW',
+            'PBES2-HS256+A128KW',
+            'RSA1_5',
+            'ECDH-ES',
+          ]) {
+            expect(
+              () => AuthTokensManager(
+                signingKey,
+                encryptingKey,
+                storage,
+                issuer: _kIssuer,
+                audience: _kAudience,
+                encryptingAlgorithm: alg,
+              ),
+              throwsArgumentError,
+              reason: 'Should reject encryptingAlgorithm $alg',
+            );
+          }
+
+          final disallowedKeyAlgs = ['RSA1_5', 'ECDH-ES'];
+          for (final alg in disallowedKeyAlgs) {
+            final badKey = JsonWebKey.generate(alg);
+            expect(
+              () => AuthTokensManager(
+                signingKey,
+                badKey,
+                storage,
+                issuer: _kIssuer,
+                audience: _kAudience,
+              ),
+              throwsArgumentError,
+              reason: 'Should reject JWE alg $alg',
+            );
+          }
+        },
+      );
+
+      test(
+        'rejects JWS signed with symmetric encryptingKey (cross-key confusion)',
+        () async {
+          final rawOct = JsonWebKey.fromJson({
+            'kty': 'oct',
+            'k': encryptingKey['k'],
+            'alg': 'HS256',
+          })!;
+          final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+          final forgedJws =
+              (JsonWebSignatureBuilder()
+                    ..setProtectedHeader('typ', 'at+jwt')
+                    ..jsonContent = {
+                      'iat': nowSec,
+                      'exp': nowSec + 3600,
+                      'aud': _kAudience,
+                      'iss': _kIssuer,
+                      'sub': 'admin',
+                      'name': 'forged',
+                      'serial': 's1',
+                    }
+                    ..addRecipient(rawOct, algorithm: 'HS256'))
+                  .build()
+                  .toCompactSerialization();
+
+          await expectLater(
+            () => manager.validateToken(forgedJws),
+            throwsA(isA<AccessTokenInvalid>()),
           );
-        }
-      },
-    );
+        },
+      );
 
-    test(
-      'rejects JWS signed with symmetric encryptingKey (cross-key confusion)',
-      () async {
-        final rawOct = JsonWebKey.fromJson({
-          'kty': 'oct',
-          'k': encryptingKey['k'],
-          'alg': 'HS256',
+      test('rejects EC curve / algorithm mismatch on signingKey', () {
+        final p384 = JsonWebKey.generate(JsonWebAlgorithm.es384.name);
+        final mismatched = JsonWebKey.fromJson({
+          ...p384.toJson(),
+          'alg': 'ES256',
         })!;
-        final nowSec = now.millisecondsSinceEpoch ~/ 1000;
-        final forgedJws =
-            (JsonWebSignatureBuilder()
-                  ..setProtectedHeader('typ', 'at+jwt')
+        expect(
+          () => AuthTokensManager(
+            mismatched,
+            encryptingKey,
+            storage,
+            issuer: _kIssuer,
+            audience: _kAudience,
+          ),
+          throwsArgumentError,
+        );
+      });
+
+      test('rejects signingKey without explicit alg', () {
+        final rawEc = JsonWebKey.generate(JsonWebAlgorithm.es256.name);
+        final stripped = JsonWebKey.fromJson(
+          Map<String, dynamic>.from(rawEc.toJson())..remove('alg'),
+        )!;
+        expect(
+          () => AuthTokensManager(
+            stripped,
+            encryptingKey,
+            storage,
+            issuer: _kIssuer,
+            audience: _kAudience,
+          ),
+          throwsArgumentError,
+        );
+      });
+
+      test('rejects ECDH-ES epk JWE encrypted to public signingKey', () async {
+        final publicSigningKey = JsonWebKey.fromJson(
+          Map<String, dynamic>.from(signingKey.toJson())..remove('d'),
+        )!;
+        final exp = now.millisecondsSinceEpoch ~/ 1000 + 3600;
+        final forgedJwe =
+            (JsonWebEncryptionBuilder()
+                  ..setProtectedHeader('typ', 'rt+jwe')
+                  ..encryptionAlgorithm = 'A256GCM'
                   ..jsonContent = {
-                    'iat': nowSec,
-                    'exp': nowSec + 3600,
-                    'aud': _kAudience,
-                    'iss': _kIssuer,
                     'sub': 'admin',
                     'name': 'forged',
-                    'serial': 's1',
+                    'serial': 'fake-serial',
+                    'counter': 1,
+                    'iss': _kIssuer,
+                    'aud': _kAudience,
+                    'iat': now.millisecondsSinceEpoch ~/ 1000,
+                    'exp': exp,
                   }
-                  ..addRecipient(rawOct, algorithm: 'HS256'))
+                  ..addRecipient(publicSigningKey, algorithm: 'ECDH-ES'))
                 .build()
                 .toCompactSerialization();
 
         await expectLater(
-          () => manager.validateToken(forgedJws),
-          throwsA(isA<AccessTokenInvalid>()),
+          () => manager.getPayload(forgedJwe, isRefreshToken: true),
+          throwsA(isA<RefreshTokenInvalid>()),
         );
-      },
-    );
+        await expectLater(
+          () => manager.validateToken(forgedJwe, isRefreshToken: true),
+          throwsA(isA<RefreshTokenInvalid>()),
+        );
+      });
 
-    test('rejects EC curve / algorithm mismatch on signingKey', () {
-      final p384 = JsonWebKey.generate(JsonWebAlgorithm.es384.name);
-      final mismatched = JsonWebKey.fromJson({
-        ...p384.toJson(),
-        'alg': 'ES256',
-      })!;
-      expect(
-        () => AuthTokensManager(
-          mismatched,
-          encryptingKey,
-          storage,
-          issuer: _kIssuer,
-          audience: _kAudience,
-        ),
-        throwsArgumentError,
+      test(
+        'rejects forbidden headers on 3-part JWS with AccessTokenInvalid',
+        () async {
+          final forbiddenHeaders = <Map<String, dynamic>>[
+            {'alg': 'ES256', 'typ': 'at+jwt', 'jwk': signingKey.toJson()},
+            {'alg': 'ES256', 'typ': 'at+jwt', 'jku': 'https://evil.test/jwks'},
+            {'alg': 'ES256', 'typ': 'at+jwt', 'x5u': 'https://evil.test/cert'},
+            {
+              'alg': 'ES256',
+              'typ': 'at+jwt',
+              'x5c': ['AAAA'],
+            },
+            {'alg': 'ES256', 'typ': 'at+jwt', 'x5t': 'thumb'},
+            {'alg': 'ES256', 'typ': 'at+jwt', 'x5t#S256': 'thumb256'},
+            {
+              'alg': 'ES256',
+              'typ': 'at+jwt',
+              'epk': {'kty': 'EC'},
+            },
+            {'alg': 'ES256', 'typ': 'at+jwt', 'cty': 'application/xml'},
+            {'alg': 'ES256', 'typ': 'application/xml'},
+            {'alg': 'ES256', 'typ': 'at+jwt', 'zip': 'DEF'},
+            {
+              'alg': 'ES256',
+              'typ': 'at+jwt',
+              'crit': ['exp'],
+            },
+            {'alg': 'ES256', 'typ': 'at+jwt', 'p2c': 1000},
+            {'alg': 'ES256', 'typ': 'JWT'},
+            {'alg': 'none', 'typ': 'at+jwt'},
+          ];
+
+          for (final hdr in forbiddenHeaders) {
+            final token = '${_b64UrlJson(hdr)}.${_b64UrlJson({'sub': 'a'})}.AA';
+            await expectLater(
+              () => manager.getPayload(token),
+              throwsA(isA<AccessTokenInvalid>()),
+              reason: 'JWS with header $hdr should throw AccessTokenInvalid',
+            );
+          }
+        },
       );
-    });
 
-    test('rejects signingKey without explicit alg', () {
-      final rawEc = JsonWebKey.generate(JsonWebAlgorithm.es256.name);
-      final stripped = JsonWebKey.fromJson(
-        Map<String, dynamic>.from(rawEc.toJson())..remove('alg'),
-      )!;
-      expect(
-        () => AuthTokensManager(
-          stripped,
-          encryptingKey,
-          storage,
-          issuer: _kIssuer,
-          audience: _kAudience,
-        ),
-        throwsArgumentError,
+      test(
+        'rejects forbidden headers on 5-part JWE with RefreshTokenInvalid',
+        () async {
+          final forbiddenHeaders = <Map<String, dynamic>>[
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'jwk': encryptingKey.toJson(),
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'jku': 'https://evil.test/jwks',
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'x5u': 'https://evil.test/cert',
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'x5c': ['AAAA'],
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'x5t': 'thumb',
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'x5t#S256': 'thumb256',
+            },
+            {
+              'alg': 'ECDH-ES',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'epk': {'kty': 'EC'},
+            },
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'cty': 'application/xml',
+            },
+            {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'application/xml'},
+            {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'rt+jwe', 'zip': 'DEF'},
+            {
+              'alg': 'A256KW',
+              'enc': 'A256GCM',
+              'typ': 'rt+jwe',
+              'crit': ['enc'],
+            },
+            {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'rt+jwe', 'p2c': 1000},
+            {'alg': 'A256KW', 'enc': 'A128CBC-HS256', 'typ': 'rt+jwe'},
+          ];
+
+          for (final hdr in forbiddenHeaders) {
+            final token = '${_b64UrlJson(hdr)}.AA.AA.AA.AA';
+            await expectLater(
+              () => manager.getPayload(token, isRefreshToken: true),
+              throwsA(isA<RefreshTokenInvalid>()),
+              reason: 'JWE with header $hdr should throw RefreshTokenInvalid',
+            );
+          }
+        },
       );
-    });
-
-    test('rejects ECDH-ES epk JWE encrypted to public signingKey', () async {
-      final publicSigningKey = JsonWebKey.fromJson(
-        Map<String, dynamic>.from(signingKey.toJson())..remove('d'),
-      )!;
-      final exp = now.millisecondsSinceEpoch ~/ 1000 + 3600;
-      final forgedJwe =
-          (JsonWebEncryptionBuilder()
-                ..setProtectedHeader('typ', 'rt+jwe')
-                ..encryptionAlgorithm = 'A256GCM'
-                ..jsonContent = {
-                  'sub': 'admin',
-                  'name': 'forged',
-                  'serial': 'fake-serial',
-                  'counter': 1,
-                  'iss': _kIssuer,
-                  'aud': _kAudience,
-                  'iat': now.millisecondsSinceEpoch ~/ 1000,
-                  'exp': exp,
-                }
-                ..addRecipient(publicSigningKey, algorithm: 'ECDH-ES'))
-              .build()
-              .toCompactSerialization();
-
-      await expectLater(
-        () => manager.getPayload(forgedJwe, isRefreshToken: true),
-        throwsA(isA<RefreshTokenInvalid>()),
-      );
-      await expectLater(
-        () => manager.validateToken(forgedJwe, isRefreshToken: true),
-        throwsA(isA<RefreshTokenInvalid>()),
-      );
-    });
-
-    test(
-      'rejects forbidden headers on 3-part JWS with AccessTokenInvalid',
-      () async {
-        final forbiddenHeaders = <Map<String, dynamic>>[
-          {'alg': 'ES256', 'typ': 'at+jwt', 'jwk': signingKey.toJson()},
-          {'alg': 'ES256', 'typ': 'at+jwt', 'jku': 'https://evil.test/jwks'},
-          {'alg': 'ES256', 'typ': 'at+jwt', 'x5u': 'https://evil.test/cert'},
-          {
-            'alg': 'ES256',
-            'typ': 'at+jwt',
-            'x5c': ['AAAA'],
-          },
-          {'alg': 'ES256', 'typ': 'at+jwt', 'x5t': 'thumb'},
-          {'alg': 'ES256', 'typ': 'at+jwt', 'x5t#S256': 'thumb256'},
-          {
-            'alg': 'ES256',
-            'typ': 'at+jwt',
-            'epk': {'kty': 'EC'},
-          },
-          {'alg': 'ES256', 'typ': 'at+jwt', 'cty': 'application/xml'},
-          {'alg': 'ES256', 'typ': 'application/xml'},
-          {'alg': 'ES256', 'typ': 'at+jwt', 'zip': 'DEF'},
-          {
-            'alg': 'ES256',
-            'typ': 'at+jwt',
-            'crit': ['exp'],
-          },
-          {'alg': 'ES256', 'typ': 'at+jwt', 'p2c': 1000},
-          {'alg': 'ES256', 'typ': 'JWT'},
-          {'alg': 'none', 'typ': 'at+jwt'},
-        ];
-
-        for (final hdr in forbiddenHeaders) {
-          final token = '${_b64UrlJson(hdr)}.${_b64UrlJson({'sub': 'a'})}.AA';
-          await expectLater(
-            () => manager.getPayload(token),
-            throwsA(isA<AccessTokenInvalid>()),
-            reason: 'JWS with header $hdr should throw AccessTokenInvalid',
-          );
-        }
-      },
-    );
-
-    test(
-      'rejects forbidden headers on 5-part JWE with RefreshTokenInvalid',
-      () async {
-        final forbiddenHeaders = <Map<String, dynamic>>[
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'jwk': encryptingKey.toJson(),
-          },
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'jku': 'https://evil.test/jwks',
-          },
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'x5u': 'https://evil.test/cert',
-          },
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'x5c': ['AAAA'],
-          },
-          {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'rt+jwe', 'x5t': 'thumb'},
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'x5t#S256': 'thumb256',
-          },
-          {
-            'alg': 'ECDH-ES',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'epk': {'kty': 'EC'},
-          },
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'cty': 'application/xml',
-          },
-          {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'application/xml'},
-          {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'rt+jwe', 'zip': 'DEF'},
-          {
-            'alg': 'A256KW',
-            'enc': 'A256GCM',
-            'typ': 'rt+jwe',
-            'crit': ['enc'],
-          },
-          {'alg': 'A256KW', 'enc': 'A256GCM', 'typ': 'rt+jwe', 'p2c': 1000},
-          {'alg': 'A256KW', 'enc': 'A128CBC-HS256', 'typ': 'rt+jwe'},
-        ];
-
-        for (final hdr in forbiddenHeaders) {
-          final token = '${_b64UrlJson(hdr)}.AA.AA.AA.AA';
-          await expectLater(
-            () => manager.getPayload(token, isRefreshToken: true),
-            throwsA(isA<RefreshTokenInvalid>()),
-            reason: 'JWE with header $hdr should throw RefreshTokenInvalid',
-          );
-        }
-      },
-    );
-  });
+    },
+  );
 
   group(
-    'F-11: typ headers, reserved claims, temp token isolation, RT storage check',
+    'RFC 8725 typ headers, reserved claims, temp-token isolation, and refresh storage checks',
     () {
       test(
         'minted tokens stamp RFC 8725 typ headers and A256GCM enc',
@@ -556,7 +564,7 @@ void main() {
     },
   );
 
-  group('F-16 & F-19: Exception normalization, exp boundary, nbf', () {
+  group('JOSE exception normalization, exp boundary, and nbf enforcement', () {
     test(
       'tampered signature throws AccessTokenInvalid, not JoseException',
       () async {
@@ -604,7 +612,7 @@ void main() {
     });
   });
 
-  group('F-21: TokenSet UTC serialization & redacted toString', () {
+  group('TokenSet UTC serialization and redacted toString', () {
     test('serializes expirationDate in UTC with Z suffix', () {
       final localTime = DateTime(2026, 6, 1, 12, 30, 0);
       final set = TokenSet(
@@ -639,7 +647,7 @@ void main() {
   });
 
   group(
-    'PR 1 new APIs: CAS, dir/RSA, validateTempToken, skew, revocation, pruning',
+    'Refresh CAS, dir/RSA JWE, validateTempToken, clock skew, revocation, and pruning',
     () {
       test(
         'compareAndIncrementRefreshTokenCounter handles rotated, counterMismatch, missing',
@@ -1144,6 +1152,50 @@ void main() {
           expect(TokenType.tryParse(null), isNull);
         },
       );
+    },
+  );
+
+  group(
+    'AuthTokensInMemoryStorage record keys prevent + delimiter collisions',
+    () {
+      test('serial and userId containing + do not collide', () async {
+        await storage.recordRefreshToken(
+          serial: 'a',
+          userId: 'b+c',
+          initial: now,
+          lastUpdate: now,
+          counter: 1,
+          name: 'tok1',
+        );
+        await storage.recordRefreshToken(
+          serial: 'a+b',
+          userId: 'c',
+          initial: now,
+          lastUpdate: now,
+          counter: 7,
+          name: 'tok2',
+        );
+
+        expect(storage.memory, hasLength(2));
+        expect(
+          await storage.getRefreshTokenCounter(serial: 'a', userId: 'b+c'),
+          [1],
+        );
+        expect(
+          await storage.getRefreshTokenCounter(serial: 'a+b', userId: 'c'),
+          [7],
+        );
+
+        await storage.invalidateRefreshToken(serial: 'a+b', userId: 'c');
+        expect(
+          await storage.getRefreshTokenCounter(serial: 'a', userId: 'b+c'),
+          [1],
+        );
+        expect(
+          await storage.getRefreshTokenCounter(serial: 'a+b', userId: 'c'),
+          isEmpty,
+        );
+      });
     },
   );
 }

@@ -1,7 +1,7 @@
 import 'dart:collection';
 
-import 'package:portico_auth_roles/portico_auth_roles.dart';
 import 'package:json_annotation/json_annotation.dart';
+import 'package:portico_auth_roles/portico_auth_roles.dart';
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
@@ -15,7 +15,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
   void Function(String yaml) onYamlUpdate = (_) {};
 
   final _roles = <String, Role>{};
-  final _assignments = <String, RoleAssignment>{};
+  final _assignments = <(String, String, String?), RoleAssignment>{};
 
   /// Exposes roles for inspection.
   Map<String, Role> get roles => UnmodifiableMapView(_roles);
@@ -43,8 +43,11 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
             _roles[role.name] = role;
           }
           for (final assignment in rolesDoc.assignments) {
-            final key =
-                '${assignment.userId}+${assignment.roleName}+${assignment.scope ?? ''}';
+            final key = (
+              assignment.userId,
+              assignment.roleName,
+              assignment.scope,
+            );
             _assignments[key] = assignment;
           }
           break;
@@ -58,6 +61,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
   /// Throws [RoleAlreadyExistsException] if a role with the same name exists.
   @override
   Future<void> createRole(Role role) async {
+    validateRoleIdentifier(role.name, 'role.name');
     if (_roles.containsKey(role.name)) {
       throw RoleAlreadyExistsException(role.name);
     }
@@ -70,6 +74,7 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
   /// Throws [RoleDoesNotExistException] if the role is not found.
   @override
   Future<void> updateRole(Role role) async {
+    validateRoleIdentifier(role.name, 'role.name');
     if (!_roles.containsKey(role.name)) {
       throw RoleDoesNotExistException(role.name);
     }
@@ -98,9 +103,21 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
     required String userId,
     required String roleName,
     String? scope,
+    bool allowInactive = false,
   }) async {
-    final key = '$userId+$roleName+${scope ?? ''}';
-    _assignments[key] = RoleAssignment(
+    validateRoleIdentifier(userId, 'userId');
+    validateRoleIdentifier(roleName, 'roleName');
+    validateRoleScope(scope);
+
+    final role = _roles[roleName];
+    if (role == null) {
+      throw RoleDoesNotExistException(roleName);
+    }
+    if (!role.isActive && !allowInactive) {
+      throw RoleInactiveException(roleName);
+    }
+
+    _assignments[(userId, roleName, scope)] = RoleAssignment(
       userId: userId,
       roleName: roleName,
       scope: scope,
@@ -115,28 +132,52 @@ class AuthRolesYaml implements AuthRolesStorageAdapter {
     required String roleName,
     String? scope,
   }) async {
-    final key = '$userId+$roleName+${scope ?? ''}';
-    _assignments.remove(key);
+    validateRoleIdentifier(userId, 'userId');
+    validateRoleIdentifier(roleName, 'roleName');
+    validateRoleScope(scope);
+
+    _assignments.remove((userId, roleName, scope));
     _save();
+  }
+
+  /// Unassigns all roles from the user with the given [userId] in YAML storage.
+  @override
+  Future<void> unassignAllRolesForUser(String userId) async {
+    validateRoleIdentifier(userId, 'userId');
+    final before = _assignments.length;
+    _assignments.removeWhere((key, _) => key.$1 == userId);
+    if (_assignments.length != before) {
+      _save();
+    }
   }
 
   /// Retrieves all active roles for a user from YAML storage.
   @override
   Future<List<Role>> getUserRoles(String userId) async {
-    // Get all assignments for the user
+    // Get all active assignments for the user
     final userAssignments = await getUserAssignments(userId);
-    final roleNames = userAssignments.map((a) => a.roleName).toSet();
+    final roleNames = {for (final a in userAssignments) a.roleName};
 
     // Return active role definitions
-    return _roles.values
-        .where((r) => roleNames.contains(r.name) && r.isActive)
-        .toList();
+    return [
+      for (final role in _roles.values)
+        if (roleNames.contains(role.name) && role.isActive) role,
+    ];
   }
 
   /// Retrieves all role assignments for a user from YAML storage.
   @override
-  Future<List<RoleAssignment>> getUserAssignments(String userId) async {
-    return _assignments.values.where((a) => a.userId == userId).toList();
+  Future<List<RoleAssignment>> getUserAssignments(
+    String userId, {
+    bool includeInactive = false,
+  }) async {
+    return [
+      for (final assignment in _assignments.values)
+        if (assignment.userId == userId &&
+            (includeInactive ||
+                (_roles[assignment.roleName]?.isActive ?? false)))
+          assignment,
+    ];
   }
 
   void _save() {
