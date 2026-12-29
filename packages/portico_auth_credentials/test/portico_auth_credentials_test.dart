@@ -141,7 +141,11 @@ void main() {
 
       test('throws exception for non-existent user', () async {
         expect(
-          () => service.updatePassword('none@example.com', 'old', 'new'),
+          () => service.updatePassword(
+            'none@example.com',
+            'oldPassword123',
+            'newPassword123',
+          ),
           throwsA(isA<UserDoesNotExistException>()),
         );
       });

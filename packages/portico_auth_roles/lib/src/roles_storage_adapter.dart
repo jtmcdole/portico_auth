@@ -1,5 +1,6 @@
 import 'role.dart';
 import 'role_assignment.dart';
+import 'role_exceptions.dart';
 
 /// Interface for auth roles storage.
 abstract interface class AuthRolesStorageAdapter {
@@ -13,13 +14,18 @@ abstract interface class AuthRolesStorageAdapter {
   Future<Role?> getRole(String name);
 
   /// Lists all roles. If [includeInactive] is false, only active roles are returned.
-  Future<List<Role>> listRoles({bool includeInactive});
+  Future<List<Role>> listRoles({bool includeInactive = false});
 
   /// Assigns a role to a user, optionally scoped to a specific resource.
+  ///
+  /// Throws [RoleDoesNotExistException] if [roleName] does not exist.
+  /// Throws [RoleInactiveException] if the role is inactive and
+  /// [allowInactive] is `false`.
   Future<void> assignRole({
     required String userId,
     required String roleName,
     String? scope,
+    bool allowInactive = false,
   });
 
   /// Unassigns a role from a user.
@@ -29,10 +35,21 @@ abstract interface class AuthRolesStorageAdapter {
     String? scope,
   });
 
+  /// Unassigns all roles from the user with the given [userId].
+  ///
+  /// Succeeds without error if the user has no role assignments.
+  Future<void> unassignAllRolesForUser(String userId);
+
   /// Retrieves all active roles assigned to a user.
   /// Note: This returns the unique roles definitions.
   Future<List<Role>> getUserRoles(String userId);
 
   /// Retrieves all role assignments for a user.
-  Future<List<RoleAssignment>> getUserAssignments(String userId);
+  ///
+  /// If [includeInactive] is `false` (the default), assignments whose role is
+  /// inactive are excluded.
+  Future<List<RoleAssignment>> getUserAssignments(
+    String userId, {
+    bool includeInactive = false,
+  });
 }

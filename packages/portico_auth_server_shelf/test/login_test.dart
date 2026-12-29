@@ -113,6 +113,7 @@ void main() {
         userId: userId,
         roleName: 'fuzz',
         scope: 'global',
+        allowInactive: true,
       );
 
       // 2. Login

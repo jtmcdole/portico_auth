@@ -26,3 +26,14 @@ class InvalidCredentialsException implements Exception {
   @override
   String toString() => '$InvalidCredentialsException: $message.';
 }
+
+/// Thrown when the password hashing concurrency queue is full.
+class HashingOverloadException implements Exception {
+  final String message;
+  const HashingOverloadException([
+    this.message = 'Password hashing capacity exceeded',
+  ]);
+
+  @override
+  String toString() => '$HashingOverloadException: $message.';
+}

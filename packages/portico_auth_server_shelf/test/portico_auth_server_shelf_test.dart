@@ -124,7 +124,7 @@ void main() {
 
         expect(authService.oneTimeTokens, isNotEmpty);
 
-        // Standard middleware rejects temp+jwt by default (F-11).
+        // Standard middleware rejects temp+jwt by default.
         final response = await handler(
           Request(
             'PUT',
@@ -240,7 +240,7 @@ void main() {
       final handler = shelfService.logout;
       expect(
         memoryStorage.memory,
-        contains('${initialPayload['serial']}+john@doe.net'),
+        contains((initialPayload['serial'] as String, 'john@doe.net')),
       );
       var response = await handler(
         Request(

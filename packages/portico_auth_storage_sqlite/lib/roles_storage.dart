@@ -2,3 +2,4 @@
 library;
 
 export 'src/roles/roles_storage_impl.dart';
+export 'src/sqlite_utils.dart' show SqliteStorageException;

@@ -14,3 +14,8 @@ class RoleAlreadyExistsException extends AuthRoleException {
 class RoleDoesNotExistException extends AuthRoleException {
   RoleDoesNotExistException(String name) : super('Role does not exist: $name');
 }
+
+/// Thrown when attempting to assign an inactive role without opting in.
+class RoleInactiveException extends AuthRoleException {
+  RoleInactiveException(String name) : super('Role is inactive: $name');
+}

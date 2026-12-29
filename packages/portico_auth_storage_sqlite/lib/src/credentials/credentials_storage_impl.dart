@@ -1,11 +1,13 @@
 import 'package:portico_auth_credentials/portico_auth_credentials.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../sqlite_utils.dart';
+
 const _credentialsTableMarker = '%CREDENTIALS%';
 
 const _credentialsSchema =
     '''
-CREATE TABLE IF NOT EXISTS $_credentialsTableMarker (
+CREATE TABLE IF NOT EXISTS "$_credentialsTableMarker" (
     user_id TEXT PRIMARY KEY,
     salt TEXT,
     hash TEXT,
@@ -24,12 +26,17 @@ class AuthCredentialsSqlite implements AuthCredentialsStorageAdapter {
   final String tableName;
 
   /// Creates a new [AuthCredentialsSqlite].
-  AuthCredentialsSqlite(this.database, {this.tableName = 'Credentials'});
+  AuthCredentialsSqlite(this.database, {this.tableName = 'Credentials'}) {
+    validateSqliteIdentifier(tableName, 'tableName');
+  }
 
   /// Must be called to initialize the table.
   Future<void> initialize() {
-    return database.execute(
-      _credentialsSchema.replaceFirst(_credentialsTableMarker, tableName),
+    return runSqliteOperation(
+      'initialize',
+      () => database.execute(
+        _credentialsSchema.replaceFirst(_credentialsTableMarker, tableName),
+      ),
     );
   }
 
@@ -38,10 +45,11 @@ class AuthCredentialsSqlite implements AuthCredentialsStorageAdapter {
   /// Throws [UserDoesNotExistException] if the user is not found.
   @override
   Future<void> deleteUser(String userId) async {
-    final count = await database.delete(
-      tableName,
-      where: 'user_id = ?',
-      whereArgs: [userId],
+    final count = await runSqliteOperation(
+      'deleteUser',
+      () => database.rawDelete('DELETE FROM "$tableName" WHERE user_id = ?', [
+        userId,
+      ]),
     );
     if (count == 0) {
       throw UserDoesNotExistException(userId);
@@ -59,19 +67,17 @@ class AuthCredentialsSqlite implements AuthCredentialsStorageAdapter {
     required String hash,
     required DateTime creationTime,
   }) async {
-    try {
-      await database.insert(tableName, {
-        'user_id': userId,
-        'salt': salt,
-        'hash': hash,
-        'creation_time': creationTime.toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.abort);
-    } on DatabaseException catch (e) {
-      if (e.isUniqueConstraintError()) {
-        throw UserAlreadyExistsException(userId);
-      }
-      rethrow;
-    }
+    await runSqliteOperation(
+      'createUser',
+      () => database.rawInsert(
+        'INSERT INTO "$tableName" (user_id, salt, hash, creation_time) '
+        'VALUES (?, ?, ?, ?)',
+        [userId, salt, hash, creationTime.toUtc().toIso8601String()],
+      ),
+      mapError: (e) => e.isUniqueConstraintError()
+          ? UserAlreadyExistsException(userId)
+          : null,
+    );
   }
 
   /// Updates the password for the user with the given [userId].
@@ -83,11 +89,12 @@ class AuthCredentialsSqlite implements AuthCredentialsStorageAdapter {
     required String salt,
     required String hash,
   }) async {
-    final count = await database.update(
-      tableName,
-      {'salt': salt, 'hash': hash},
-      where: 'user_id = ?',
-      whereArgs: [userId],
+    final count = await runSqliteOperation(
+      'updatePassword',
+      () => database.rawUpdate(
+        'UPDATE "$tableName" SET salt = ?, hash = ? WHERE user_id = ?',
+        [salt, hash, userId],
+      ),
     );
     if (count == 0) {
       throw UserDoesNotExistException(userId);
@@ -98,11 +105,12 @@ class AuthCredentialsSqlite implements AuthCredentialsStorageAdapter {
   /// Throws [UserDoesNotExistException] if user not found.
   @override
   Future<CredentialHash> getPasswordHash(String userId) async {
-    final results = await database.query(
-      tableName,
-      columns: ['hash', 'salt'],
-      where: 'user_id = ?',
-      whereArgs: [userId],
+    final results = await runSqliteOperation(
+      'getPasswordHash',
+      () => database.rawQuery(
+        'SELECT hash, salt FROM "$tableName" WHERE user_id = ?',
+        [userId],
+      ),
     );
 
     if (results.isEmpty) {

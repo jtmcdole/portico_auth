@@ -98,7 +98,11 @@ void main() {
         isActive: false,
       );
       await adapter.createRole(inactiveRole);
-      await adapter.assignRole(userId: userId, roleName: 'inactive');
+      await adapter.assignRole(
+        userId: userId,
+        roleName: 'inactive',
+        allowInactive: true,
+      );
 
       final roles = await adapter.getUserRoles(userId);
       expect(roles, isEmpty);
