@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:portico_auth_client/portico_auth_client.dart';
 import 'package:portico_auth_credentials/portico_auth_credentials.dart';
 import 'package:portico_auth_roles/portico_auth_roles.dart';

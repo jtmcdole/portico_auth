@@ -1,7 +1,9 @@
 import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:logging/logging.dart';
+
 import '../../main.dart';
 import '../simulated_environment.dart';
 
@@ -34,9 +36,9 @@ class _DebuggerPaneState extends State<DebuggerPane>
                 TabBar(
                   isScrollable: true,
                   labelColor: Theme.of(context).colorScheme.primary,
-                  unselectedLabelColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant,
+                  unselectedLabelColor: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant,
                   tabs: const [
                     Tab(text: 'Info'),
                     Tab(text: 'Network Traffic'),
