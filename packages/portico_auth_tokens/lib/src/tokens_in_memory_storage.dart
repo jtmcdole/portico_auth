@@ -1,3 +1,4 @@
+import 'token_exceptions.dart';
 import 'tokens_storage_adapter.dart';
 
 /// Implements in-memory storage for token metadata.
@@ -43,8 +44,8 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     memory['$serial+$userId'] = (
       serial: serial,
       userId: userId,
-      initial: initial,
-      lastUpdate: lastUpdate,
+      initial: initial.toUtc(),
+      lastUpdate: lastUpdate.toUtc(),
       counter: counter,
       name: name,
     );
@@ -67,16 +68,58 @@ final class AuthTokensInMemoryStorage implements AuthTokensStorageAdapter {
     required num counter,
   }) async {
     final record = memory['$serial+$userId'];
-    if (record == null) throw 'missing record';
+    if (record == null) {
+      throw const RefreshTokenInvalid('missing record');
+    }
 
     memory['$serial+$userId'] = (
       serial: record.serial,
       userId: record.userId,
       initial: record.initial,
-      lastUpdate: lastUpdate,
+      lastUpdate: lastUpdate.toUtc(),
       counter: counter,
       name: record.name,
     );
+  }
+
+  @override
+  Future<RefreshRotationResult> compareAndIncrementRefreshTokenCounter({
+    required String serial,
+    required String userId,
+    required num expectedCounter,
+    required num newCounter,
+    required DateTime lastUpdate,
+  }) async {
+    final key = '$serial+$userId';
+    final record = memory[key];
+    if (record == null) return RefreshRotationResult.missing;
+    if (record.counter != expectedCounter) {
+      return RefreshRotationResult.counterMismatch;
+    }
+
+    memory[key] = (
+      serial: record.serial,
+      userId: record.userId,
+      initial: record.initial,
+      lastUpdate: lastUpdate.toUtc(),
+      counter: newCounter,
+      name: record.name,
+    );
+    return RefreshRotationResult.rotated;
+  }
+
+  @override
+  Future<int> pruneExpiredRefreshTokens(DateTime cutoff) async {
+    final utcCutoff = cutoff.toUtc();
+    var removed = 0;
+    memory.removeWhere((_, record) {
+      if (record.lastUpdate.toUtc().isBefore(utcCutoff)) {
+        removed++;
+        return true;
+      }
+      return false;
+    });
+    return removed;
   }
 }
 

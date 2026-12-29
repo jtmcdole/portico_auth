@@ -3,7 +3,7 @@ import 'package:json_annotation/json_annotation.dart';
 
 part 'token_set.g.dart';
 
-/// Converts between [DateTime] and ISO-8601 strings.
+/// Converts between [DateTime] and UTC ISO-8601 strings.
 class DateConverter implements JsonConverter<DateTime, String> {
   /// Creates a new [DateConverter].
   const DateConverter();
@@ -14,7 +14,7 @@ class DateConverter implements JsonConverter<DateTime, String> {
   }
 
   @override
-  String toJson(DateTime date) => date.toIso8601String();
+  String toJson(DateTime date) => date.toUtc().toIso8601String();
 }
 
 /// A set of tokens returned after successful authentication.
@@ -49,5 +49,14 @@ class TokenSet extends Equatable {
   Map<String, dynamic> toJson() => _$TokenSetToJson(this);
 
   @override
+  bool? get stringify => false;
+
+  @override
   List<Object?> get props => [name, refreshToken, accessToken, expirationDate];
+
+  @override
+  String toString() =>
+      'TokenSet(name: $name, '
+      'expirationDate: ${expirationDate.toUtc().toIso8601String()}, '
+      'accessToken: <redacted>, refreshToken: <redacted>)';
 }
