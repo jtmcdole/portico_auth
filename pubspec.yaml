@@ -1,4 +1,6 @@
 name: portico_auth_service
+publish_to: none
+repository: https://github.com/jtmcdole/portico_auth
 
 workspace:
   - packages/portico_auth_tokens
@@ -24,6 +26,10 @@ dev_dependencies:
 
 melos:
   command:
+    version:
+      branch: main
+      linkToCommits: true
+      workspaceChangelog: true
     bootstrap:
       # Package SDK/Flutter constraints are managed per-package because
       # examples/web_simulator requires Dart >=3.13.0 / Flutter >=3.47.0

@@ -1,0 +1,45 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Release versioning mode'
+        required: true
+        default: standard
+        type: choice
+        options:
+          - standard
+          - prerelease
+          - graduate
+
+permissions: {}
+
+jobs:
+  prepare-release:
+    name: Prepare release
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - name: Configure git identity for graduate mode
+        if: inputs.mode == 'graduate'
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+        with:
+          run-versioning: ${{ inputs.mode == 'standard' }}
+          run-versioning-prerelease: ${{ inputs.mode == 'prerelease' }}
+          run-versioning-graduate: ${{ inputs.mode == 'graduate' }}
+          publish-dry-run: true
+          create-pr: true
+          dart-version: none
+          token: ${{ secrets.MY_PAT }}
